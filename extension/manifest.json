@@ -1,0 +1,83 @@
+{
+  "manifest_version": 3,
+  "name": "PyBlocker Family Shield",
+  "version": "1.0.0",
+  "description": "Blocks adult websites, adult ad networks, and enforces SafeSearch.",
+  "permissions": [
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "safesearch",
+        "enabled": true,
+        "path": "rules/safesearch.json"
+      },
+      {
+        "id": "keywords",
+        "enabled": true,
+        "path": "rules/keywords.json"
+      },
+      {
+        "id": "adult_1",
+        "enabled": true,
+        "path": "rules/adult_1.json"
+      },
+      {
+        "id": "adult_2",
+        "enabled": true,
+        "path": "rules/adult_2.json"
+      },
+      {
+        "id": "adult_3",
+        "enabled": true,
+        "path": "rules/adult_3.json"
+      },
+      {
+        "id": "adult_4",
+        "enabled": true,
+        "path": "rules/adult_4.json"
+      },
+      {
+        "id": "adult_5",
+        "enabled": true,
+        "path": "rules/adult_5.json"
+      },
+      {
+        "id": "adult_6",
+        "enabled": true,
+        "path": "rules/adult_6.json"
+      }
+    ]
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html",
+        "blocked.css"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PyBlocker Family Shield"
+  },
+  "incognito": "spanning",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "family-shield@pyblocker.local",
+      "strict_min_version": "115.0"
+    }
+  }
+}

@@ -1,0 +1,267 @@
+PyBlocker Command Reference
+===========================
+
+Run these commands from the pyblocker directory:
+
+    cd /home/kevinlegit/Desktop/pyblock/pyblocker
+
+The launcher uses the project's installed virtual environment.
+
+START THE TUI
+-------------
+
+Open the interactive terminal interface:
+
+    ./pyblocker-run.sh
+
+The TUI includes Dashboard, Blocked Domains, Rules & Schedules, Clients,
+DNS Activity, Categories, DNS / DoH Protection, Settings, and Help.
+
+DOMAIN BLOCKING
+---------------
+
+Block a domain forever. This also blocks every subdomain:
+
+    ./pyblocker-run.sh add example.com
+
+Examples covered by the rule above include www.example.com, api.example.com,
+and all other descendant DNS names.
+
+Block a domain temporarily:
+
+    ./pyblocker-run.sh add social.com --type temporary --duration 2h
+
+Duration units include seconds, minutes, hours, and days:
+
+    ./pyblocker-run.sh add games.com --type temporary --duration 90m
+    ./pyblocker-run.sh add news.com --type temporary --duration 1d
+
+Block during a daily time window:
+
+    ./pyblocker-run.sh add games.com --type daily --time 20:00-06:00
+
+Block on selected weekdays:
+
+    ./pyblocker-run.sh add youtube.com --type weekly \
+        --days mon,wed,fri --time 22:00-06:00
+
+Block a domain for a date/time range:
+
+    ./pyblocker-run.sh add https://www.bookbub.com/blog/books-that-everyone-should-read --type scheduled \
+        --start "2026-09-20 09:00" --end "2026-09-21 17:00"
+
+Block a day range every month:
+
+    ./pyblocker-run.sh add billing.example.com --type monthly --time 1-5
+
+Block a date window every year:
+
+    ./pyblocker-run.sh add shopping.example.com --type yearly --time 11-20-12-31
+
+Add a note to a rule:
+
+    ./pyblocker-run.sh add example.com --note "Work hours policy"
+
+Apply a rule only to one client IP:
+
+    ./pyblocker-run.sh add youtube.com --client 192.168.1.15
+
+Remove a block rule. The domain and its subdomain tree become eligible for
+normal resolution again:
+
+    ./pyblocker-run.sh remove example.com
+
+LIST AND INSPECT RULES
+----------------------
+
+Show all rules:
+
+    ./pyblocker-run.sh list
+
+Filter rules by domain text:
+
+    ./pyblocker-run.sh list --domain example.com
+
+Show current firewall and DNS status:
+
+    ./pyblocker-run.sh status
+
+Show known clients:
+
+    ./pyblocker-run.sh clients
+
+Show recent DNS activity:
+
+    ./pyblocker-run.sh logs
+    ./pyblocker-run.sh logs --limit 100
+    ./pyblocker-run.sh logs --action block
+
+Check installation, privileges, port availability, and upstream DNS:
+
+    ./pyblocker-run.sh doctor
+
+TEST DOMAIN RESOLUTION & FIREWALL DECISION
+------------------------------------------
+
+Test resolution and firewall behavior for any domain without dig:
+
+    ./pyblocker-run.sh test example.com
+    ./pyblocker-run.sh test bookbub.com
+    ./pyblocker-run.sh test youtube.com --client 192.168.1.15
+
+CATEGORIES
+----------
+
+List categories:
+
+    ./pyblocker-run.sh categories
+
+Import a domain list into a category:
+
+    ./pyblocker-run.sh categories --name Ads --import /path/to/domains.txt
+
+Enable or disable a category:
+
+    ./pyblocker-run.sh categories --name Ads --toggle on
+    ./pyblocker-run.sh categories --name Ads --toggle off
+
+DNS SERVER & HOST FIREWALL
+----------------------------
+
+Port 53 requires root on Linux. Run the foreground DNS server with sudo:
+
+    sudo ./pyblocker-run.sh serve
+
+Run the server and automatically protect this PC's local web browsing:
+
+    sudo ./pyblocker-run.sh serve --protect-host
+
+When using --protect-host, PyBlocker configures the host's system resolver
+(via resolvectl or /etc/resolv.conf) on start, and cleanly restores it on exit.
+
+Manually toggle host DNS protection:
+
+    sudo ./pyblocker-run.sh protect-host
+    sudo ./pyblocker-run.sh unprotect-host
+
+For testing without root, run on an unprivileged port (e.g. 5353):
+
+    ./pyblocker-run.sh serve -p 5353
+
+Or bind to a specific host IP:
+
+    sudo ./pyblocker-run.sh serve --host 10.11.13.226 -p 53
+
+FAMILY SHIELD (ADULT CONTENT & SAFE SEARCH)
+-------------------------------------------
+
+Enable adult & ad-network blocklists, SafeSearch, keyword filter, and build extension rules:
+
+    ./pyblocker-run.sh family-enable
+
+Show Family Shield status or update blocklists:
+
+    ./pyblocker-run.sh family-status
+    ./pyblocker-run.sh family-update
+
+Lock or unlock settings with an admin password:
+
+    ./pyblocker-run.sh lock
+    ./pyblocker-run.sh unlock
+
+Disable Family Shield (requires password if locked):
+
+    ./pyblocker-run.sh family-disable
+
+Apply, check, or remove OS browser policies (disables DoH bypass & Incognito):
+
+    sudo ./pyblocker-run.sh browser-policy apply
+    ./pyblocker-run.sh browser-policy status
+    sudo ./pyblocker-run.sh browser-policy remove
+
+Rebuild the browser extension rulesets manually:
+
+    ./pyblocker-run.sh extension-build
+
+MOBILE PHONE WI-FI & HOTSPOT FIREWALL
+-------------------------------------
+
+Display interactive setup instructions tailored to your current LAN IP:
+
+    ./pyblocker-run.sh phone-guide
+
+Route Android phones through this computer:
+1. Wi-Fi Settings -> Gear ⚙️ -> Edit/Advanced -> IP settings: Static.
+2. Set DNS 1 to this PC's LAN IP (e.g. 10.11.13.226).
+3. Disable Chrome/Edge/Brave "Use secure DNS" (DoH).
+
+Route iPhones through this computer:
+1. Wi-Fi Settings -> ⓘ -> Configure DNS -> Manual.
+2. Add Server: this PC's LAN IP (e.g. 10.11.13.226).
+3. Disable browser "Secure DNS".
+
+
+SYSTEM SERVICE (LINUX)
+----------------------
+
+Install and immediately start the systemd service:
+
+    sudo ./pyblocker-run.sh install
+
+Start the installed service:
+
+    sudo ./pyblocker-run.sh start
+
+Stop the service:
+
+    sudo ./pyblocker-run.sh stop
+
+Remove the service:
+
+    sudo ./pyblocker-run.sh uninstall
+
+View service logs using systemd:
+
+    sudo journalctl -u pyblocker -f
+
+FIREWALL / NETWORK ENFORCEMENT
+------------------------------
+
+Open the TUI and choose:
+
+    DNS / DoH Protection -> Apply firewall enforcement
+
+Firewall and host-DNS changes require root on Linux or Administrator on
+Windows. The TUI reports the required privilege if the command is not elevated.
+
+CONFIGURATION
+-------------
+
+Use the default configuration:
+
+    ./pyblocker-run.sh --help
+
+Use a custom configuration file:
+
+    ./pyblocker-run.sh --config /path/to/config.yaml status
+    sudo ./pyblocker-run.sh --config /path/to/config.yaml serve
+
+Show the installed version:
+
+    ./pyblocker-run.sh --version
+
+TESTS
+-----
+
+Run the complete test suite:
+
+    .venv/bin/python -m pytest tests/ -q
+
+COMMON NOTES
+------------
+
+- Domain input is normalized to lowercase.
+- Blocking a parent domain covers its complete subdomain tree.
+- The database and logs are stored under ~/.local/share/pyblocker on Linux.
+- Use sudo for port 53, systemd service management, and firewall enforcement.
+- Press Ctrl+C to exit foreground server mode or cancel an interactive flow.

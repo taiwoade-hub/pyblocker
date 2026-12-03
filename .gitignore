@@ -1,0 +1,23 @@
+# Python / environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local env & runtime data
+.env
+data/*
+!data/.gitkeep
+
+# Browser-generated extension cache & local notes
+extension/_metadata/
+extension/limitaion
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

@@ -1,0 +1,203 @@
+# PyBlocker — Network DNS Firewall & Family Shield
+
+PyBlocker is a TUI-first DNS firewall and content filter. Blocking a parent domain (`example.com`) blocks its entire subdomain tree (`www.example.com`, `api.example.com`, `cdn.example.com`) while keeping unrelated domains safe.
+
+With **Family Shield**, PyBlocker layers five defenses together:
+1. **DNS Blocklists (~1.19M+ domains)** — blocks adult websites, NSFW hosts, and adult/popunder ad networks.
+2. **Hostname Keyword Filter** — catches newly registered adult/porn/cam/hookup domains without breaking search queries, GitHub, or book sites.
+3. **Enforced SafeSearch** — rewrites Google, Bing, DuckDuckGo, and YouTube DNS responses to SafeSearch / Restricted Mode endpoints.
+4. **OS Browser Policies & Admin Lock** — disables Incognito/Private mode, Guest mode, and browser DoH bypasses, and locks PyBlocker behind a PBKDF2-protected admin password.
+5. **Manifest V3 Browser Extension (`PyBlocker Family Shield`)** — adds in-browser blocking, SafeSearch query enforcement, and a friendly blocked page (100% free via **Load unpacked** — no store fee required).
+
+---
+
+## Quickstart
+
+Run all commands from the `pyblocker` directory:
+
+```bash
+cd /home/kevinlegit/Desktop/pyblock/pyblocker
+./pyblocker-run.sh                     # open the interactive Terminal UI
+./pyblocker-run.sh doctor              # check permissions, ports, DNS routing & upstreams
+```
+
+---
+
+## Family Shield: Full Setup (PC + Phone + Browsers)
+
+### 1. Enable Adult & Ad Blocklists, SafeSearch, and Keyword Filtering
+
+```bash
+./pyblocker-run.sh family-enable
+```
+
+This downloads and enables `adult-stevenblack`, `adult-blocklistproject`, `adult-oisd-nsfw`, `ads-stevenblack`, and built-in `adult-ads`, enables SafeSearch CNAME enforcement + adult keyword filtering, sets upstream DNS to Cloudflare for Families (`1.1.1.3:53`, `1.0.0.3:53`), and generates the browser extension rulesets in [extension/](extension/).
+
+### 2. Lock Settings with an Admin Password
+
+```bash
+./pyblocker-run.sh lock      # set password (guards remove, disable, stop, uninstall, unprotect-host)
+./pyblocker-run.sh unlock    # remove password lock
+```
+
+### 3. Apply OS Browser Lockdown Policies
+
+```bash
+sudo ./pyblocker-run.sh browser-policy apply
+```
+
+This configures managed policies for **Google Chrome**, **Chromium**, **Brave**, **Microsoft Edge**, and **Firefox**:
+- Disables **DNS-over-HTTPS (DoH)** bypasses
+- Disables **Incognito / Private Browsing** and **Guest** modes
+- Enforces **Google SafeSearch**, **Bing SafeSearch**, and **YouTube Restricted Mode**
+- Leaves **Developer mode** available so you can load the local extension
+
+Check or remove policies anytime:
+
+```bash
+./pyblocker-run.sh browser-policy status
+sudo ./pyblocker-run.sh browser-policy remove
+```
+
+### 4. Install & Start as a Permanent Background Service (Linux)
+
+```bash
+sudo ./pyblocker-run.sh install
+```
+
+This installs and starts:
+- `pyblocker.service` (`--protect-host`, `Restart=always`, `PYBLOCKER_DATA` bound to your database)
+- `pyblocker-update.timer` (weekly automatic blocklist + extension rules refresh)
+
+Verify it is running and routing your PC's DNS:
+
+```bash
+systemctl status pyblocker --no-pager
+./pyblocker-run.sh doctor
+./pyblocker-run.sh family-status
+```
+
+> [!NOTE]
+> **Linux `systemd-resolved` Coexistence**:
+> On Ubuntu/Debian/Fedora, `systemd-resolved` owns `127.0.0.53:53`. PyBlocker automatically binds **both** `127.0.0.1:53` (for your PC) and your primary LAN IP (e.g. `10.149.117.226:53` for your phone/hotspot), and automatically re-applies `resolvectl` host routing if Wi-Fi reconnects.
+
+### 5. Install the Browser Extension (100% Free — No \$5 Store Fee)
+
+You do **not** need a Chrome Web Store developer account to use the extension on your own PCs.
+
+#### Brave / Chrome / Edge
+1. In the address bar, go to **`brave://extensions`** (or **`chrome://extensions`** / **`edge://extensions`**) — **not** `chromewebstore.google.com`.
+2. Toggle **Developer mode** **ON** in the **top-right corner**.
+3. Click **Load unpacked** in the **top-left**.
+4. Select the folder `/home/kevinlegit/Desktop/pyblock/pyblocker/extension`.
+5. Click **Details** on **PyBlocker Family Shield** and enable **Allow in Incognito** if shown.
+
+*(If **Developer mode** is greyed out, run `sudo ./pyblocker-run.sh browser-policy apply` and restart your browser.)*
+
+#### Firefox
+- **Temporary testing**: Open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → select `extension/manifest.json`.
+- **Permanent install**: Sign via `npx web-ext sign` (free AMO account) or use Firefox ESR / Developer Edition with `xpinstall.signatures.required` set to `false` in `about:config`.
+
+See [extension/README.md](extension/README.md) for more details.
+
+### 6. Protect Phones (Wi-Fi, Hotspot & Mobile Data)
+
+```bash
+./pyblocker-run.sh phone-guide
+```
+
+- **Home Wi-Fi / PC Hotspot**:
+  - **Android**: **Settings → Wi-Fi** → Gear ⚙️ → **Edit / Advanced** → **IP settings: Static** → set **DNS 1** to your PC's LAN IP (shown by `phone-guide` / `doctor`).
+  - **iPhone / iPad**: **Settings → Wi-Fi** → **ⓘ** → **Configure DNS → Manual** → remove old servers and add your PC's LAN IP.
+  - **Mobile browsers**: Disable **Use secure DNS** in Chrome/Edge/Brave settings so queries go through your PC.
+- **Protection Away from Home (Mobile Data)**:
+  - **Android**: **Settings → Network & internet → Private DNS → Private DNS provider hostname** → `family.cloudflare-dns.com`.
+  - **iPhone / iPad**: **Settings → Screen Time → Content & Privacy Restrictions → App Store, Media, Web, & Games → Web Content → Limit Adult Websites** (protected with a parent Screen Time passcode).
+
+---
+
+## Managing Rules, Categories & Logs
+
+### Add, List, Test & Remove Rules
+
+```bash
+./pyblocker-run.sh add example.com          # block example.com and all subdomains forever
+./pyblocker-run.sh list                     # list all custom rules and schedules
+./pyblocker-run.sh remove example.com       # unblock (prompts for password if locked)
+./pyblocker-run.sh test pornhub.com         # test firewall decision without dig
+./pyblocker-run.sh test github.com
+```
+
+### Scheduled & Per-Client Rules
+
+```bash
+# Temporary block (30m, 2h, 1d)
+./pyblocker-run.sh add social.com -t temporary --duration 2h
+
+# Daily recurring window (overnight-aware)
+./pyblocker-run.sh add games.com -t daily --time 20:00-06:00
+
+# Weekly block on specific weekdays for a single device IP
+./pyblocker-run.sh add youtube.com -t weekly --days mon,wed,fri \
+    --time 22:00-06:00 --client 192.168.1.15
+
+# Scheduled date/time range
+./pyblocker-run.sh add distraction.com -t scheduled \
+    --start "2026-10-01 08:00" --end "2026-10-07 18:00"
+```
+
+### Allowlist False Positives
+
+If a legitimate domain is ever blocked by a list or keyword rule, add it under `family.allowlist` in [config/config.yaml](config/config.yaml) and restart the service (`sudo ./pyblocker-run.sh start` / `sudo systemctl restart pyblocker`).
+
+### Monitoring & Maintenance
+
+```bash
+./pyblocker-run.sh status                   # live engine & rule summary
+./pyblocker-run.sh logs --limit 50          # recent DNS queries
+./pyblocker-run.sh logs --action block      # recent blocked queries
+./pyblocker-run.sh clients                  # connected devices and per-client stats
+./pyblocker-run.sh categories               # list blocklist categories
+./pyblocker-run.sh family-update            # refresh adult/ad lists and rebuild extension
+./pyblocker-run.sh extension-build          # rebuild extension rulesets only
+```
+
+### Service & Foreground Server Controls
+
+```bash
+# Foreground unprivileged testing (port 5353):
+./pyblocker-run.sh serve -p 5353
+
+# Foreground production server with host DNS protection:
+sudo ./pyblocker-run.sh serve --protect-host
+
+# Systemd service management:
+sudo ./pyblocker-run.sh start
+sudo ./pyblocker-run.sh stop                 # requires lock password if locked
+sudo ./pyblocker-run.sh uninstall            # requires lock password if locked
+sudo journalctl -u pyblocker -f              # stream live service logs
+```
+
+---
+
+## Testing & Data Locations
+
+Run the automated test suite:
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+Database, cached blocklists, and logs are stored in:
+- **Linux**: `~/.local/share/pyblocker/` (`blocklist.db`, `lists/`, `logs/`)
+- **Windows**: `%LOCALAPPDATA%\pyblocker\`
+
+Override the data directory with `export PYBLOCKER_DATA=/path/to/dir`. When using `sudo ./pyblocker-run.sh ...`, the launcher automatically preserves your user database and file ownership.
+
+---
+
+## Honest Limitations
+
+- **Use a standard (non-admin) OS account for kids**: anyone with `sudo` / administrator access can stop system services or edit `/etc` policies.
+- **VPN apps, Tor, and cellular mobile data** bypass your PC's local Wi-Fi DNS unless paired with device-level controls (Android Private DNS / iOS Screen Time).
+- **DNS filtering operates on hostnames**, not encrypted HTTPS paths (`https://example.com/path` is inspected as `example.com`), which is why pairing DNS filtering with the browser extension and SafeSearch gives the strongest coverage.
