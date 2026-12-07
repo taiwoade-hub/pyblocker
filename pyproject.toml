@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "TUI-first network-wide DNS firewall with hierarchical domain blocking"
 requires-python = ">=3.10"
 dependencies = ["dnslib>=0.9.23", "SQLAlchemy>=2.0", "typer>=0.9", "rich>=13.0",
-                "questionary>=2.0", "pydantic>=2.5", "PyYAML>=6.0"]
+                "questionary>=2.0", "PyYAML>=6.0"]
 
 [project.optional-dependencies]
 test = ["pytest>=7.0"]

@@ -19,8 +19,10 @@ elif [ -e .venv/bin/python ]; then
   PY=.venv/bin/python
 elif command -v python3 >/dev/null 2>&1; then
   PY=python3
+elif command -v python >/dev/null 2>&1; then
+  PY=python
 else
-  echo "Error: Python not found. Please install Python 3.10+ and run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2
+  echo "Error: Python not found. Please install Python 3.10+ (on Termux: pkg install python) and install requirements.txt" >&2
   exit 1
 fi
 

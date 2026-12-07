@@ -56,6 +56,18 @@ def local_ips() -> list:
     except Exception:
         pass
     try:
+        out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=2).stdout
+        for line in out.splitlines():
+            s = line.strip()
+            if s.startswith("inet "):
+                parts = s.split()
+                if len(parts) >= 2:
+                    addr = parts[1].replace("addr:", "")
+                    if not addr.startswith(("127.", "172.17.", "172.18.", "172.19.")):
+                        ips.add(addr)
+    except Exception:
+        pass
+    try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             addr = info[4][0]
             if not addr.startswith("127.") and not addr.startswith(("172.17.", "172.18.", "172.19.")):

@@ -36,9 +36,16 @@ This downloads and enables `adult-stevenblack`, `adult-blocklistproject`, `adult
 ### 2. Lock Settings with an Admin Password
 
 ```bash
-./pyblocker-run.sh lock      # set password (guards remove, disable, stop, uninstall, unprotect-host)
-./pyblocker-run.sh unlock    # remove password lock
+./pyblocker-run.sh lock          # set or change password (prompts twice; guards CLI & TUI)
+./pyblocker-run.sh lock --show   # show characters while typing your new password
+./pyblocker-run.sh unlock        # remove password lock
+
+# Forgot your password? Reset it and set a new memorable one:
+sudo ./pyblocker-run.sh lock --reset   # on PC (requires sudo/admin so kids cannot reset)
+./pyblocker-run.sh lock --reset        # on Termux
 ```
+
+*(Running `./pyblocker-run.sh family-enable` interactively also prompts you to set a password right away if you haven't set one yet.)*
 
 ### 3. Apply OS Browser Lockdown Policies
 
@@ -100,7 +107,30 @@ You do **not** need a Chrome Web Store developer account to use the extension on
 
 See [extension/README.md](extension/README.md) for more details.
 
-### 6. Protect Phones (Wi-Fi, Hotspot & Mobile Data)
+### 6. Run Directly on Android with Termux (No Root Needed)
+
+PyBlocker uses 100% pure-Python dependencies (no Rust/`pydantic-core` build required), so it installs cleanly inside **Termux** on Android.
+
+```bash
+# In Termux:
+pkg update -y && pkg install -y git python
+git clone https://github.com/taiwoade-hub/pyblocker.git
+cd pyblocker
+bash scripts/install_termux.sh
+```
+
+The Termux installer automatically:
+1. Installs dependencies into `.venv` and fixes script shebangs.
+2. Runs `./pyblocker-run.sh family-enable` (downloads ~1.19M adult/ad domains, enables SafeSearch & keyword filtering, and prompts you to enter an admin password you can remember).
+3. Runs `./pyblocker-run.sh install` — starts the background DNS server on unprivileged port **`5353`** (`127.0.0.1:5353` + Wi-Fi IP), acquires `termux-wake-lock`, and creates `~/.termux/boot/start-pyblocker.sh` for auto-start with **Termux:Boot**.
+4. Protects `stop`, `uninstall`, `remove`, `family-disable`, and TUI edits with your password — the same way it asks on PC.
+
+**Route your phone's browser & app traffic through Termux PyBlocker (`./pyblocker-run.sh termux-guide`):**
+- **Option A — Full PyBlocker filtering on your phone (no root, Wi-Fi + Mobile Data)**: Install a free local-VPN DNS forwarder app that supports custom ports (**personalDNSfilter**, **Nebulo**, or **RethinkDNS**), set its upstream DNS to **`127.0.0.1:5353`**, and turn **Use secure DNS** OFF in mobile Chrome/Brave.
+- **Option B — Native Android Private DNS (zero extra apps)**: **Settings → Network & internet → Private DNS → Private DNS provider hostname** → `family.cloudflare-dns.com`.
+- **Option C — Rooted Android (`tsu`)**: `tsu -c './pyblocker-run.sh serve -p 53'`.
+
+### 7. Protect Other Phones (Wi-Fi, Hotspot & Mobile Data)
 
 ```bash
 ./pyblocker-run.sh phone-guide

@@ -52,10 +52,8 @@ class RulesScreen(Screen):
                 search = ask("Search (empty = all):") or None
 
     def _pick_delete(self, rows):
-        from ...core.lock import is_locked
-        if is_locked(self.engine):
-            self.console.print("[red]Locked — use CLI with password[/]")
-            input("press ENTER to continue")
+        from ...core.lock import require_tui_unlock
+        if not require_tui_unlock(self.engine, self.console, "delete rule"):
             return
         if not rows:
             return
@@ -65,10 +63,8 @@ class RulesScreen(Screen):
             self.engine.delete_rule(r["id"])
 
     def _pause(self, rows):
-        from ...core.lock import is_locked
-        if is_locked(self.engine):
-            self.console.print("[red]Locked — use CLI with password[/]")
-            input("press ENTER to continue")
+        from ...core.lock import require_tui_unlock
+        if not require_tui_unlock(self.engine, self.console, "pause/resume rule"):
             return
         if not rows:
             return

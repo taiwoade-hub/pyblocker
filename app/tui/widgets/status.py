@@ -8,6 +8,15 @@ def render_firewall_banner(engine) -> Panel:
     if engine.is_running():
         return Panel("[bold green]●  FIREWALL ACTIVE[/]  [dim]DNS service is listening[/]",
                      border_style="green", padding=(0, 1))
+    from ...core.constants import is_termux
+    if is_termux():
+        from ...network.termux import is_daemon_running
+        running, pid = is_daemon_running()
+        if running:
+            return Panel(
+                f"[bold green]●  FIREWALL ACTIVE[/]  [dim]Termux background daemon running (PID {pid})[/]",
+                border_style="green", padding=(0, 1),
+            )
     return Panel("[bold red]○  FIREWALL STOPPED[/]  "
                  "[dim]Start the DNS service to protect this network[/]",
                  border_style="red", padding=(0, 1))

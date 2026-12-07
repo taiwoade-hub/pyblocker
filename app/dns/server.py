@@ -126,8 +126,11 @@ class DnsServer:
             raise OSError(errno.EADDRINUSE, f"Address already in use on port {port}")
 
         target_hosts = [host]
-        if host not in ("127.0.0.1", "::1", "::") and pip and host != pip:
-            target_hosts = [host, pip, "0.0.0.0"]
+        if host not in ("127.0.0.1", "::1", "::"):
+            if pip and host != pip:
+                target_hosts = [host, pip, "0.0.0.0", "127.0.0.1"]
+            else:
+                target_hosts = [host, "0.0.0.0", "127.0.0.1"]
 
         last_err = None
         for h in target_hosts:

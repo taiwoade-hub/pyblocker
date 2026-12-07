@@ -3,6 +3,5 @@ SQLAlchemy>=2.0
 typer>=0.9
 rich>=13.0
 questionary>=2.0
-pydantic>=2.5
 PyYAML>=6.0
 pytest>=7.0

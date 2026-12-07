@@ -25,6 +25,13 @@ def ask(message: str,
         return None
 
 
+def ask_password(message: str = "Password:") -> Optional[str]:
+    try:
+        return questionary.password(message).ask()
+    except KeyboardInterrupt:
+        return None
+
+
 def ask_domain(message: str = "Domain:") -> Optional[str]:
     value = ask(message, validator=is_valid_domain)
     if value is None:

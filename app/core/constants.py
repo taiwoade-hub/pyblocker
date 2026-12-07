@@ -9,6 +9,7 @@ APP_TAGLINE = "NETWORK DNS FIREWALL"
 VERSION = "1.0.0"
 
 DNS_PORT = 53
+TERMUX_DNS_PORT = 5353
 DOT_PORT = 853
 DEFAULT_UPSTREAMS = ["1.1.1.1:53", "8.8.8.8:53"]
 SINKHOLE_IPV4 = "0.0.0.0"
@@ -17,7 +18,17 @@ CACHE_MAX_ENTRIES = 50_000
 LOG_RETENTION_DAYS = 30
 
 
-def _data_dir() -> Path:
+def is_termux() -> bool:
+    """Return True when running inside Termux on Android."""
+    if os.environ.get("TERMUX_VERSION"):
+        return True
+    prefix = os.environ.get("PREFIX", "")
+    if "com.termux" in prefix:
+        return True
+    return Path("/data/data/com.termux/files/usr").exists()
+
+
+def data_dir() -> Path:
     env = os.environ.get("PYBLOCKER_DATA")
     if env:
         return Path(env)
@@ -28,6 +39,10 @@ def _data_dir() -> Path:
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
     return base / "pyblocker"
+
+
+def _data_dir() -> Path:
+    return data_dir()
 
 
 def _config_dir() -> Path:

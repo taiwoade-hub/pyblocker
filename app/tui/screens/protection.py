@@ -54,7 +54,12 @@ class ProtectionScreen(Screen):
 
     def _cycle_mode(self):
         from ...core.config import save_config
+        from ...core.lock import require_tui_unlock
         mode = next_mode(self.engine.config)
+        if mode != "block" and not require_tui_unlock(
+            self.engine, self.console, f"change DoH policy to {mode}"
+        ):
+            return
         cfg = self.engine.config
         if mode == "off":
             cfg.doh.enabled = False

@@ -33,12 +33,12 @@ class CategoriesScreen(Screen):
                     (f"{r['name']} [{'ON' if r['enabled'] else 'OFF'}]", r)
                     for r in rows])
                 if c:
-                    from ...core.lock import is_locked
-                    if c["enabled"] and is_locked(self.engine):
-                        self.console.print("[red]Locked — use CLI with password[/]")
-                        input("press ENTER to continue")
-                    else:
-                        self.engine.toggle_category(c["id"], not c["enabled"])
+                    from ...core.lock import require_tui_unlock
+                    if c["enabled"] and not require_tui_unlock(
+                        self.engine, self.console, f"disable category {c['name']}"
+                    ):
+                        continue
+                    self.engine.toggle_category(c["id"], not c["enabled"])
             elif action == "import":
                 name = ask("Category name:")
                 path = ask("Path to list file:")

@@ -41,10 +41,19 @@ class DashboardScreen(Screen):
             if action == "server":
                 try:
                     if self.engine.is_running():
+                        from ...core.lock import require_tui_unlock
+                        if not require_tui_unlock(self.engine, self.console, "stop DNS server"):
+                            continue
                         if confirm("Stop the DNS server?", True):
                             self.engine.stop_server()
                     else:
-                        self.engine.start_server()
+                        from ...core.constants import is_termux
+                        from ...network.firewall import is_admin
+                        from ...network.termux import default_termux_port
+                        port = self.engine.config.dns.listen.port
+                        if is_termux() and not is_admin() and port < 1024:
+                            port = default_termux_port()
+                        self.engine.start_server(port=port)
                 except Exception as e:
                     self.console.print(Panel(f"[red]{e}[/]", title="ERROR"))
                     Prompt.ask("press ENTER to continue")

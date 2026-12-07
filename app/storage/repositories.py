@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 from typing import Iterable, List, Optional
 
-from sqlalchemy import case, desc, func, insert, update
+from sqlalchemy import case, desc, func, insert, select, update
 
 from ..dns.protocol import normalize_domain
 from .models import Category, Client, DNSLog, Domain, Rule, Setting
@@ -228,8 +228,11 @@ class CategoryRepository:
                    s.query(Category).filter(Category.enabled == True).all()]  # noqa: E712
             if not ids:
                 return set()
-            return {row[0] for row in s.query(Domain.domain)
-                    .filter(Domain.category_id.in_(ids)).all()}
+            # Stream via core connection to avoid building a huge intermediate list
+            res = s.connection().execute(
+                select(Domain.domain).where(Domain.category_id.in_(ids))
+            )
+            return {row[0] for row in res}
 
     def sample_domains(self, category_id: int, limit: int = 10) -> List[str]:
         with self.db.session() as s:

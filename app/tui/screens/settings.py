@@ -33,6 +33,9 @@ class SettingsScreen(Screen):
                 input("press ENTER to continue")
 
     def _edit(self):
+        from ...core.lock import require_tui_unlock
+        if not require_tui_unlock(self.engine, self.console, "edit settings"):
+            return
         what = select("Setting:", [
             ("Blocked response (nxdomain / sinkhole)", "response"),
             ("Cache enabled toggle", "cache"),

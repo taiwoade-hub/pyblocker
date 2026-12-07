@@ -51,10 +51,18 @@ def cli(ctx: typer.Context,
 @app.command()
 def status():
     """Show firewall / engine status."""
+    from .core.constants import is_termux
     e = get_engine()
     from .tui.widgets.status import render_firewall_banner, render_status_panel
     console.print(render_firewall_banner(e))
     console.print(render_status_panel(e))
+    if is_termux():
+        from .network.termux import is_daemon_running, log_file
+        running, pid = is_daemon_running()
+        if running:
+            console.print(f"[green]✓ Termux background daemon:[/] RUNNING (PID {pid}, log: {log_file()})")
+        else:
+            console.print("[yellow]○ Termux background daemon:[/] STOPPED (start with: ./pyblocker-run.sh start)")
 
 
 @app.command("list")
@@ -230,8 +238,13 @@ def test(domain: str = typer.Argument(..., help="Domain name or URL to test"),
         console.print(Panel("\n".join(lines), title="✓ DNS FIREWALL — ALLOWED", border_style="green"))
 
     # Also test live server if running
+    from .core.constants import is_termux
+    from .network.firewall import is_admin
+    from .network.termux import default_termux_port
     bound_host = e.config.dns.listen.host
     bound_port = e.config.dns.listen.port
+    if is_termux() and not is_admin() and bound_port < 1024:
+        bound_port = default_termux_port()
     probe_host = "127.0.0.1" if bound_host in ("0.0.0.0", "") else bound_host
     try:
         probe_s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -258,21 +271,39 @@ def logs(limit: int = typer.Option(30, "--limit", "-n"),
 @app.command()
 def serve(
     host: Optional[str] = typer.Option(None, "--host", "-h", help="Bind IP address (e.g. 0.0.0.0, LAN IP)"),
-    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (default: 53)"),
+    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (default: 53, or 5353 on non-root Termux)"),
     protect_host: bool = typer.Option(False, "--protect-host", help="Automatically route this PC's local DNS through PyBlocker while running"),
 ):
-    """Run the DNS server in the foreground (needs privileges for port 53)."""
+    """Run the DNS server in the foreground (port 53 needs root; Termux auto-uses 5353)."""
+    from .core.constants import is_termux
+    from .network.firewall import is_admin
+    from .network.termux import acquire_wake_lock, default_termux_port, release_wake_lock
+
     e = get_engine()
     target_host = host or e.config.dns.listen.host
-    target_port = int(port or e.config.dns.listen.port)
+    target_port = int(port if port is not None else e.config.dns.listen.port)
+    in_termux = is_termux()
+    effective_protect = protect_host
+
+    if in_termux and not is_admin() and port is None and target_port < 1024:
+        target_port = default_termux_port()
+        console.print(
+            f"[cyan]ℹ Termux (non-root) detected: listening on unprivileged port {target_port}[/]"
+        )
 
     if protect_host:
-        from .network.firewall import is_admin
-        if not is_admin():
+        if in_termux and not is_admin():
+            effective_protect = False
+            console.print(
+                "[yellow]! Termux (non-root) cannot edit Android system DNS directly. "
+                "Run './pyblocker-run.sh termux-guide' for phone routing steps.[/]"
+            )
+        elif not is_admin():
             console.print("[yellow]! Note: --protect-host requires root privileges to configure local system DNS[/]")
 
+    wake_locked = acquire_wake_lock() if in_termux else False
     try:
-        e.serve(host=target_host, port=target_port, protect_host=protect_host)
+        e.serve(host=target_host, port=target_port, protect_host=effective_protect)
     except Exception as exc:
         from .core.exceptions import AdminRequiredError, ServerError
         if not isinstance(exc, (AdminRequiredError, ServerError)):
@@ -285,12 +316,16 @@ def serve(
                 f"Use a free port (-p 5353), or configure PyBlocker to bind to your LAN IP."
             )
         elif isinstance(exc, AdminRequiredError):
+            hint_cmd = (
+                "./pyblocker-run.sh serve -p 5353"
+                if in_termux
+                else "sudo ./pyblocker-run.sh serve"
+            )
             message = (
                 f"[bold red]Cannot bind [white]{target_host}:{target_port}[/][/bold red]\n\n"
-                f"Port {target_port} requires administrator privileges on Linux.\n\n"
-                f"[bold]Run with privileges:[/] sudo ./pyblocker-run.sh serve\n"
-                f"[bold]Or use an unprivileged port:[/] ./pyblocker-run.sh serve -p 5353\n"
-                "then point your DNS client or dig at that port."
+                f"Port {target_port} requires administrator/root privileges.\n\n"
+                f"[bold]Recommended command:[/] {hint_cmd}\n"
+                f"[bold]Or use an unprivileged port:[/] ./pyblocker-run.sh serve -p 5353"
             )
         else:
             message = f"[bold red]{exc}[/]"
@@ -298,6 +333,9 @@ def serve(
             message,
             title="DNS SERVER NOT STARTED", border_style="red", padding=(1, 2)))
         raise typer.Exit(code=1)
+    finally:
+        if wake_locked:
+            release_wake_lock()
 
 
 @app.command("protect-host")
@@ -359,6 +397,41 @@ def phone_guide():
         f"[dim]Once connected, all DNS queries from your phone will be filtered and logged in:[/] [bold]./pyblocker-run.sh clients[/]"
     )
     console.print(Panel(guide_text, title="📱 MOBILE WI-FI FIREWALL SETUP", border_style="cyan"))
+
+
+@app.command("termux-guide")
+def termux_guide():
+    """Show step-by-step instructions to run and route Android traffic through Termux PyBlocker."""
+    from .network.interfaces import primary_ip
+    from .network.termux import default_termux_port
+
+    pip = primary_ip() or "127.0.0.1"
+    port = default_termux_port()
+    guide_text = (
+        f"[bold cyan]RUNNING PYBLOCKER ON ANDROID (TERMUX)[/bold cyan]\n\n"
+        f"Termux DNS Server : [bold green]127.0.0.1:{port}[/] [dim](LAN IP: {pip}:{port})[/]\n\n"
+        f"[bold yellow]Step 1: Start PyBlocker in the background on Termux[/bold yellow]\n"
+        f"  [bold]./pyblocker-run.sh family-enable[/]   # downloads ~1.19M adult/ad domains + sets password\n"
+        f"  [bold]./pyblocker-run.sh install[/]         # starts background server + Termux:Boot auto-start\n\n"
+        f"[bold yellow]Step 2: Route Your Phone's Traffic (Pick Option A or B)[/bold yellow]\n"
+        f"  [bold green]Option A — Full PyBlocker Filtering on Your Phone (No Root Needed):[/]\n"
+        f"    1. Install a free local-VPN DNS app that supports custom ports:\n"
+        f"       • [bold]personalDNSfilter[/] (F-Droid / Play Store) or [bold]Nebulo[/] / [bold]RethinkDNS[/]\n"
+        f"    2. Set its upstream DNS server to: [bold green]127.0.0.1:{port}[/]\n"
+        f"    3. Turn the local VPN ON — all apps & browsers (Wi-Fi + Mobile Data) now\n"
+        f"       filter through your Termux PyBlocker rules, blocklists & SafeSearch!\n"
+        f"    4. In mobile Chrome/Brave: Settings → Privacy & security → [bold]Use secure DNS → OFF[/].\n\n"
+        f"  [bold green]Option B — Built-in Android Private DNS (Zero Extra Apps, Always-On):[/]\n"
+        f"    Settings → Network & internet → [bold]Private DNS[/] → Private DNS provider hostname:\n"
+        f"    Enter: [bold green]family.cloudflare-dns.com[/] → Save.\n\n"
+        f"  [bold green]Option C — Rooted Android (tsu):[/]\n"
+        f"    Run [bold]tsu -c './pyblocker-run.sh serve -p 53'[/] to bind standard port 53 directly.\n\n"
+        f"[bold yellow]Tip: Keep Termux Awake & Password Protected[/bold yellow]\n"
+        f"  • Install [bold]Termux:Boot[/] (from F-Droid) so ~/.termux/boot/start-pyblocker.sh runs on reboot.\n"
+        f"  • Disable Android Battery Optimization for Termux.\n"
+        f"  • Change/reset password anytime: [bold]./pyblocker-run.sh lock[/] or [bold]./pyblocker-run.sh lock --reset[/]"
+    )
+    console.print(Panel(guide_text, title="📱 TERMUX (ANDROID) SETUP GUIDE", border_style="cyan"))
 
 
 @app.command()
@@ -482,9 +555,35 @@ def _require_admin(action: str) -> None:
 
 
 @app.command()
-def install():
-    """Install as a system service (systemd on Linux)."""
+def install(
+    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (Termux daemon default: 5353)"),
+):
+    """Install as a background service (systemd on Linux, daemon + Termux:Boot on Android)."""
     import subprocess
+    from .core.constants import is_termux
+
+    if is_termux():
+        from .network.firewall import is_admin
+        from .network.termux import (
+            default_termux_port,
+            log_file,
+            start_daemon,
+            stop_daemon,
+            write_boot_script,
+        )
+        project_dir = Path(__file__).resolve().parents[1]
+        cfg_path = Path(_state["config"]) if _state["config"] else project_dir / "config" / "config.yaml"
+        cfg_port = get_engine().config.dns.listen.port
+        default_p = cfg_port if (cfg_port >= 1024 or is_admin()) else default_termux_port()
+        target_port = int(port if port is not None else default_p)
+        boot_script = write_boot_script(project_dir, port=target_port)
+        stop_daemon()
+        pid = start_daemon(project_dir, port=target_port, config_path=cfg_path if cfg_path.exists() else None)
+        console.print(f"[green]✓ Termux background daemon started (PID {pid}, port {target_port})[/]")
+        console.print(f"[green]✓ Termux:Boot script created:[/] {boot_script}")
+        console.print(f"[dim]Logs: {log_file()} — run './pyblocker-run.sh termux-guide' for Android DNS routing.[/]")
+        return
+
     if sys.platform != "linux":
         console.print("[yellow]Windows: register a scheduled task or use NSSM:\n"
                       f'  nssm install PyBlocker "{sys.executable}" '
@@ -503,9 +602,25 @@ def install():
 
 
 @app.command()
-def start():
-    """Start the system service."""
+def start(
+    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (Termux daemon default: 5353)"),
+):
+    """Start the background service (systemd on Linux, background daemon on Termux)."""
     import subprocess
+    from .core.constants import is_termux
+
+    if is_termux():
+        from .network.firewall import is_admin
+        from .network.termux import default_termux_port, log_file, start_daemon
+        project_dir = Path(__file__).resolve().parents[1]
+        cfg_path = Path(_state["config"]) if _state["config"] else project_dir / "config" / "config.yaml"
+        cfg_port = get_engine().config.dns.listen.port
+        default_p = cfg_port if (cfg_port >= 1024 or is_admin()) else default_termux_port()
+        target_port = int(port if port is not None else default_p)
+        pid = start_daemon(project_dir, port=target_port, config_path=cfg_path if cfg_path.exists() else None)
+        console.print(f"[green]✓ Termux daemon running (PID {pid}, port {target_port}, log: {log_file()})[/]")
+        return
+
     _require_admin("start")
     result = subprocess.run(["systemctl", "start", "pyblocker"], check=False,
                             capture_output=True, text=True)
@@ -517,10 +632,21 @@ def start():
 
 @app.command()
 def stop(password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked")):
-    """Stop the system service."""
+    """Stop the background service (prompts for password if locked)."""
     import subprocess
+    from .core.constants import is_termux
     from .core.lock import require_unlock
+
     require_unlock(get_engine(), "stop service", password=password)
+    if is_termux():
+        from .network.termux import stop_daemon
+        stopped = stop_daemon()
+        if stopped:
+            console.print("[green]✓ Termux daemon stopped[/]")
+        else:
+            console.print("[yellow]! Termux daemon was not running[/]")
+        return
+
     _require_admin("stop")
     result = subprocess.run(["systemctl", "stop", "pyblocker"], check=False,
                             capture_output=True, text=True)
@@ -532,9 +658,18 @@ def stop(password: Optional[str] = typer.Option(None, "--password", help="Admin 
 
 @app.command()
 def uninstall(password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked")):
-    """Remove the system service."""
+    """Remove the background service (prompts for password if locked)."""
     import subprocess
+    from .core.constants import is_termux
     from .core.lock import require_unlock
+
+    if is_termux():
+        require_unlock(get_engine(), "uninstall service", password=password)
+        from .network.termux import uninstall_daemon
+        uninstall_daemon()
+        console.print("[green]✓ Termux daemon & Termux:Boot startup script removed[/]")
+        return
+
     if sys.platform != "linux":
         console.print("[yellow]Service removal is managed by the Windows service tool.[/]")
         raise typer.Exit(0)
@@ -555,29 +690,55 @@ def uninstall(password: Optional[str] = typer.Option(None, "--password", help="A
 def doctor():
     """Diagnose the installation, network, and DNS environment."""
     import os
+    import shutil
     import socket
-    from .core.constants import DB_PATH
+    from .core.constants import data_dir, is_termux
     from .network.firewall import is_admin
     from .network.interfaces import primary_interface, primary_ip
 
     e = get_engine()
+    in_termux = is_termux()
+    db_path = data_dir() / "blocklist.db"
     checks = []
     checks.append(("Python", sys.version.split()[0], True))
-    checks.append(("Admin/root", "yes" if is_admin() else "no (port 53 requires root; port 5353 does not)", is_admin()))
+    if in_termux:
+        checks.append(("Environment", "Termux (Android)", True))
+        has_wl = bool(shutil.which("termux-wake-lock"))
+        checks.append((
+            "Wake lock",
+            "available (termux-wake-lock)" if has_wl else "not installed (recommended: pkg install termux-api / termux-tools)",
+            has_wl,
+        ))
+        from .network.termux import is_daemon_running
+        running, pid = is_daemon_running()
+        checks.append((
+            "Termux Daemon",
+            f"RUNNING (PID {pid})" if running else "stopped (run: ./pyblocker-run.sh install)",
+            running,
+        ))
+    else:
+        checks.append(("Admin/root", "yes" if is_admin() else "no (port 53 requires root; port 5353 does not)", is_admin()))
 
     # Network info
     pip = primary_ip() or "unknown"
-    pif = primary_interface() or "unknown"
+    pif = primary_interface() or ("wlan0" if in_termux else "unknown")
     checks.append(("Primary LAN IP", f"{pip} (interface {pif})", bool(primary_ip())))
 
     # Database check
-    db_ok = os.access(DB_PATH.parent, os.W_OK) and (not DB_PATH.exists() or os.access(DB_PATH, os.W_OK))
-    checks.append(("Database", f"{DB_PATH} ({'writable' if db_ok else 'permission error'})", db_ok))
+    db_ok = os.access(db_path.parent, os.W_OK) and (not db_path.exists() or os.access(db_path, os.W_OK))
+    checks.append(("Database", f"{db_path} ({'writable' if db_ok else 'permission error'})", db_ok))
 
     # Port check
     port = e.config.dns.listen.port
+    if in_termux and not is_admin() and port < 1024:
+        from .network.termux import default_termux_port
+        port = default_termux_port()
     host = e.config.dns.listen.host
     test_host = host if host not in ("auto", "") else "0.0.0.0"
+    daemon_running = False
+    if in_termux:
+        from .network.termux import is_daemon_running as _tdr
+        daemon_running, _ = _tdr()
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -586,14 +747,16 @@ def doctor():
         checks.append((f"Port {port} ({test_host})", "available", True))
     except OSError as ex:
         resolved_note = ""
-        if port == 53 and sys.platform == "linux":
+        if port == 53 and sys.platform == "linux" and not in_termux:
             try:
                 s_res = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 s_res.bind(("127.0.0.53", 53))
                 s_res.close()
             except OSError:
                 resolved_note = " — systemd-resolved active on 127.0.0.53"
-        checks.append((f"Port {port} ({test_host})", f"unavailable ({ex}){resolved_note}", e.is_running()))
+        elif in_termux and daemon_running:
+            resolved_note = " — in use by running PyBlocker Termux daemon"
+        checks.append((f"Port {port} ({test_host})", f"unavailable ({ex}){resolved_note}", e.is_running() or daemon_running))
 
     # Upstream check
     try:
@@ -616,21 +779,33 @@ def doctor():
 
 
 @app.command()
-def lock(password: Optional[str] = typer.Option(None, "--password", help="Set password non-interactively")):
-    """Lock Family Shield settings with an admin password."""
-    from .core.lock import is_locked, require_unlock, set_password
+def lock(
+    password: Optional[str] = typer.Option(None, "--password", help="Set new password non-interactively"),
+    reset: bool = typer.Option(False, "--reset", help="Reset a forgotten password (requires sudo/admin on PC)"),
+    show: bool = typer.Option(False, "--show", help="Show characters while typing your new password"),
+):
+    """Lock Family Shield settings with an admin password (or change/reset it)."""
+    from .core.constants import is_termux
+    from .core.lock import is_locked, prompt_new_password, require_unlock, set_password
+
     e = get_engine()
-    if is_locked(e):
+    if reset:
+        if not is_termux():
+            _require_admin("reset lock password")
+        elif sys.stdin.isatty() and password is None:
+            if not typer.confirm("Reset the current Family Shield password and set a new one?", default=False):
+                console.print("[yellow]Cancelled.[/]")
+                raise typer.Exit(0)
+    elif is_locked(e):
         require_unlock(e, "change lock password")
-    pw = password
-    if not pw:
-        pw = typer.prompt("New Family Shield password", hide_input=True, confirmation_prompt=True)
+
+    pw = password if password is not None else prompt_new_password(show=show)
     try:
         set_password(e, pw)
     except ValueError as exc:
         console.print(f"[red]✗ {exc}[/]")
         raise typer.Exit(1)
-    console.print("[green]✓ Family Shield is now locked with an admin password.[/]")
+    console.print("[green]✓ Family Shield password saved. Protection is now locked.[/]")
 
 
 @app.command()
@@ -649,14 +824,18 @@ def unlock(password: Optional[str] = typer.Option(None, "--password", help="Curr
 @app.command("family-enable")
 def family_enable(
     skip_extension: bool = typer.Option(False, "--skip-extension", help="Skip rebuilding browser extension rules"),
+    no_lock: bool = typer.Option(False, "--no-lock", help="Skip interactive admin password prompt"),
 ):
     """Download adult/ad blocklists, enable SafeSearch & keyword filtering, and build extension rules."""
     from .blocker.blocklists import update_lists
     from .core.config import save_config
+    from .core.constants import is_termux
+    from .core.lock import is_locked, prompt_new_password, set_password
     from .extension.builder import build_extension
     from .network import browser_policy
     from .network.firewall import is_admin
 
+    in_termux = is_termux()
     e = get_engine()
     console.print("[cyan]▸ Updating adult and ad-network blocklists...[/]")
     counts = update_lists(
@@ -668,6 +847,9 @@ def family_enable(
     cfg.family.keyword_filter = True
     cfg.family.safesearch = True
     cfg.dns.upstream = ["1.1.1.3:53", "1.0.0.3:53"]
+    if in_termux and not is_admin() and cfg.dns.listen.port < 1024:
+        from .network.termux import default_termux_port
+        cfg.dns.listen.port = default_termux_port()
     e.update_config(cfg)
     cfg_path = save_config(cfg, _state["config"])
 
@@ -685,7 +867,13 @@ def family_enable(
             f"in {len(ext_res['adult_files'])} adult ruleset(s) ({ext_res['out_dir']})"
         )
 
-    if is_admin():
+    if in_termux:
+        console.print(
+            "[cyan]ℹ Termux detected:[/] start the background firewall with "
+            "[bold]./pyblocker-run.sh install[/] and view routing steps with "
+            "[bold]./pyblocker-run.sh termux-guide[/]."
+        )
+    elif is_admin():
         applied = browser_policy.apply()
         console.print(f"[green]✓ Browser policies applied ({len(applied)} file(s))[/]")
     else:
@@ -693,6 +881,16 @@ def family_enable(
             "[yellow]! Run[/] [bold]sudo ./pyblocker-run.sh browser-policy apply[/] "
             "[yellow]to lock down browser DoH & Incognito mode.[/]"
         )
+
+    if not no_lock and sys.stdin.isatty():
+        if not is_locked(e):
+            if typer.confirm("Set a Family Shield admin password now?", default=True):
+                pw = prompt_new_password()
+                set_password(e, pw)
+                console.print("[green]✓ Family Shield password saved. Protection is now locked.[/]")
+        else:
+            console.print("[dim]Admin password lock is already active (change with: ./pyblocker-run.sh lock)[/]")
+
     for name, n in counts.items():
         console.print(f"  [dim]{name}: +{n:,} newly imported[/]")
 
@@ -770,11 +968,19 @@ def family_status():
         f"Upstreams      : {', '.join(e.config.dns.upstream)}\n"
         f"Admin Lock     : {'[green]LOCKED[/]' if is_locked(e) else '[yellow]UNLOCKED[/]'}"
     )
-    pols = browser_policy.status()
-    active_pols = [p["browser"] for p in pols if p["active"]]
-    console.print(
-        f"Browser Policy : {', '.join(active_pols) if active_pols else '[dim]not applied[/]'}"
-    )
+    from .core.constants import is_termux
+    if is_termux():
+        from .network.termux import is_daemon_running
+        running, pid = is_daemon_running()
+        console.print(
+            f"Termux Daemon  : {'[green]RUNNING (PID ' + str(pid) + ')[/]' if running else '[dim]stopped[/]'}"
+        )
+    else:
+        pols = browser_policy.status()
+        active_pols = [p["browser"] for p in pols if p["active"]]
+        console.print(
+            f"Browser Policy : {', '.join(active_pols) if active_pols else '[dim]not applied[/]'}"
+        )
 
 
 @app.command("browser-policy")
@@ -783,8 +989,16 @@ def browser_policy_cmd(
     password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked (for remove)"),
 ):
     """Manage OS-level browser policies (disables DoH bypass and Incognito mode)."""
+    from .core.constants import is_termux
     from .core.lock import require_unlock
     from .network import browser_policy
+
+    if is_termux():
+        console.print(
+            "[yellow]! OS desktop browser policies (/etc/opt/chrome, /etc/brave) do not apply on Android/Termux.\n"
+            "  Run [bold]./pyblocker-run.sh termux-guide[/] for mobile browser & Android DNS setup.[/]"
+        )
+        return
 
     act = action.strip().lower()
     if act == "status":

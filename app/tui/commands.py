@@ -168,10 +168,8 @@ def add_rule_interactive(engine, console, preset_domain: str = None,
 
 def remove_rule_interactive(engine, console, rows: list) -> bool:
     """Full 'Remove Block' workflow with subdomain-tree confirmation."""
-    from ..core.lock import is_locked
-    if is_locked(engine):
-        console.print("[red]Locked — use CLI with password[/]")
-        input("press ENTER to continue")
+    from ..core.lock import require_tui_unlock
+    if not require_tui_unlock(engine, console, "remove rule"):
         return False
     if not rows:
         console.print("[yellow]no rules to remove[/]")

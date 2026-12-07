@@ -164,10 +164,32 @@ Show Family Shield status or update blocklists:
     ./pyblocker-run.sh family-status
     ./pyblocker-run.sh family-update
 
-Lock or unlock settings with an admin password:
+Lock, change, reset, or unlock settings with an admin password:
 
     ./pyblocker-run.sh lock
+    ./pyblocker-run.sh lock --show
+    sudo ./pyblocker-run.sh lock --reset    # PC (requires sudo/admin)
+    ./pyblocker-run.sh lock --reset         # Termux
     ./pyblocker-run.sh unlock
+
+ANDROID (TERMUX)
+----------------
+
+One-shot Termux setup (installs pure-Python deps, blocklists, password lock & daemon):
+
+    bash scripts/install_termux.sh
+
+Show step-by-step Android/Termux DNS routing guide:
+
+    ./pyblocker-run.sh termux-guide
+
+Manage the Termux background daemon (default port 5353, wake-lock + Termux:Boot):
+
+    ./pyblocker-run.sh install              # start daemon + create ~/.termux/boot/start-pyblocker.sh
+    ./pyblocker-run.sh start                # start daemon
+    ./pyblocker-run.sh stop                 # stop daemon (asks for password if locked)
+    ./pyblocker-run.sh uninstall            # stop & remove boot script (asks for password if locked)
+    ./pyblocker-run.sh serve                # foreground server (auto-selects port 5353 on Termux)
 
 Disable Family Shield (requires password if locked):
 
