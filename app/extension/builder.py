@@ -64,19 +64,27 @@ def _shield_half_width(ny: float) -> float:
 
 
 def _sample_shield_pixel(nx: float, ny: float) -> Tuple[int, int, int, int]:
-    """Return flat solid RGBA for normalized coordinate (nx, ny) in [0..1]^2."""
+    """Return flat solid RGBA for a clean white shield with crisp #111827 outline & cross."""
     dx = abs(nx - 0.5)
     hw = _shield_half_width(ny)
     if hw <= 0.0 or dx > hw:
         return (0, 0, 0, 0)
 
-    # Pure white cross centered inside flat solid #111827 shield
-    v_arm = (dx <= 0.055) and (0.24 <= ny <= 0.72)
-    h_arm = (dx <= 0.18) and (0.37 <= ny <= 0.475)
-    if v_arm or h_arm:
-        return (255, 255, 255, 255)
+    # Crisp dark outline around the pure white shield
+    border_w = 0.052
+    hw_up = _shield_half_width(ny - border_w * 0.9)
+    hw_dn = _shield_half_width(ny + border_w * 0.9)
+    in_rim = (dx >= hw - border_w) or (hw_up <= 0.0) or (hw_dn <= 0.0) or (dx > hw_dn)
+    if in_rim:
+        return (17, 24, 39, 255)
 
-    return (17, 24, 39, 255)
+    # Crisp #111827 cross inside pure white shield
+    v_arm = (dx <= 0.052) and (0.25 <= ny <= 0.71)
+    h_arm = (dx <= 0.175) and (0.375 <= ny <= 0.475)
+    if v_arm or h_arm:
+        return (17, 24, 39, 255)
+
+    return (255, 255, 255, 255)
 
 
 def generate_icon_png(size: int, rgb: Tuple[int, int, int] = (17, 24, 39)) -> bytes:
