@@ -11,9 +11,18 @@ With **Family Shield**, PyBlocker layers five defenses together:
 
 ---
 
-## Quickstart
+## Quickstart (Ubuntu / Linux One-Shot Install)
 
-Run all commands from the `pyblocker` directory:
+On a fresh Ubuntu / Debian PC:
+
+```bash
+sudo apt update && sudo apt install -y git python3 python3-venv python3-pip
+git clone https://github.com/taiwoade-hub/pyblocker.git
+cd pyblocker
+bash scripts/install_linux.sh
+```
+
+Or run commands directly from the `pyblocker` directory:
 
 ```bash
 cd /home/kevinlegit/Desktop/pyblock/pyblocker

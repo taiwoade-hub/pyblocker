@@ -32,6 +32,7 @@ class Maintenance:
 
     def _tick(self):
         eng = self.engine
+        eng._reload_if_changed()
         with eng._clients_lock:
             ids = [ref.id for ref in eng._clients.values()]
         if ids:

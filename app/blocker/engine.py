@@ -27,7 +27,7 @@ from ..logging.logger import logger
 from ..logging.statistics import Statistics, today_counts
 from ..storage.database import Database
 from ..storage.migrations import migrate
-from ..storage.models import Category, Client, Domain, Rule
+from ..storage.models import Category, Client, Domain, Rule, Setting
 from ..storage.repositories import (CategoryRepository, ClientRepository,
                                     LogRepository, RuleRepository,
                                     SettingsRepository)
@@ -74,38 +74,36 @@ class PyBlockerEngine:
         self._clients_lock = threading.Lock()
         self._server: Optional[DnsServer] = None
         self._protect_host_ip: Optional[str] = None
+        self._reload_lock = threading.Lock()
+        self._cat_domains: set = set()
+        self._cat_sig = None
         self._rule_count = 0
         self._rules_signature = None
         self._logical_sig = None
-        self.reload()
+        self.reload(force_categories=True)
         self.maintenance = Maintenance(self)
         self.maintenance.start()
 
     # ------------------------------------------------------------------ rules
 
-    def reload(self) -> None:
-        """Reload rules + enabled category domains into the in-memory matcher."""
-        with self.db.session() as s:
-            rows = (
-                s.query(Rule, Domain.domain)
-                .join(Domain, Rule.domain_id == Domain.id)
-                .all()
-            )
-            views = [build_view(r, dom) for r, dom in rows]
-            cat_domains = self.categories_repo.domains_for_enabled()
-        self._rule_count = len(views)
-        self.matcher.rebuild(views, cat_domains, system_domains=set())
-        self._rules_signature = self._database_signature()
-        self._logical_sig = self._logical_signature()
-
     @staticmethod
-    def _database_signature():
-        paths = (DB_PATH, DB_PATH.with_name(f"{DB_PATH.name}-wal"),
-                 DB_PATH.with_name(f"{DB_PATH.name}-shm"))
-        return tuple((p.stat().st_mtime_ns, p.stat().st_size) if p.exists()
-                     else None for p in paths)
+    def _flush_os_dns_cache() -> None:
+        """Best-effort flush of systemd-resolved cache so new blocks apply immediately."""
+        import shutil
+        import subprocess
+        from ..network.firewall import is_admin
+        if not is_admin():
+            return
+        exe = shutil.which("resolvectl")
+        if not exe:
+            return
+        try:
+            subprocess.run([exe, "flush-caches"], capture_output=True, timeout=2)
+        except Exception:
+            pass
 
-    def _logical_signature(self):
+    def _logical_signatures(self):
+        """Fast O(1)/O(log N) metadata signature (never scans 1M+ domain rows)."""
         with self.db.session() as s:
             rule_sig = tuple(
                 (r.id, r.domain_id, bool(r.enabled), bool(r.paused), r.updated_at)
@@ -115,26 +113,71 @@ class PyBlockerEngine:
                 (c.id, bool(c.enabled))
                 for c in s.query(Category).order_by(Category.id).all()
             )
-            cat_counts = tuple(
-                (cid, int(cnt))
-                for cid, cnt in (
-                    s.query(Domain.category_id, func.count(Domain.id))
-                    .filter(Domain.category_id.isnot(None))
-                    .group_by(Domain.category_id)
-                    .order_by(Domain.category_id)
-                    .all()
-                )
+            rev_row = s.get(Setting, "cat_rev")
+            cat_rev = rev_row.value if rev_row is not None else None
+        return rule_sig, (cat_sig, cat_rev)
+
+    def _reload_locked(self, *, reload_categories: bool = False,
+                       flush_os_cache: bool = False) -> None:
+        """Must be called with self._reload_lock held. Never nests DB sessions."""
+        rule_sig, cat_state = self._logical_signatures()
+        need_cats = reload_categories or (cat_state != self._cat_sig)
+
+        with self.db.session() as s:
+            rows = (
+                s.query(Rule, Domain.domain)
+                .join(Domain, Rule.domain_id == Domain.id)
+                .all()
             )
-        return (rule_sig, cat_sig, cat_counts)
+            views = [build_view(r, dom) for r, dom in rows]
+
+        if need_cats:
+            self._cat_domains = self.categories_repo.domains_for_enabled()
+            self._cat_sig = cat_state
+
+        self._rule_count = len(views)
+        self.matcher.rebuild(views, self._cat_domains, system_domains=set())
+        if self.cache:
+            self.cache.clear()
+        self._rules_signature = self._database_signature()
+        self._logical_sig = (rule_sig, cat_state)
+        if flush_os_cache:
+            self._flush_os_dns_cache()
+
+    def reload(self, *, force_categories: bool = False) -> None:
+        """Reload rules (and enabled category domains only if categories changed)."""
+        with self._reload_lock:
+            self._reload_locked(reload_categories=force_categories, flush_os_cache=False)
+
+    @staticmethod
+    def _database_signature():
+        paths = (DB_PATH, DB_PATH.with_name(f"{DB_PATH.name}-wal"),
+                 DB_PATH.with_name(f"{DB_PATH.name}-shm"))
+        return tuple((p.stat().st_mtime_ns, p.stat().st_size) if p.exists()
+                     else None for p in paths)
 
     def _reload_if_changed(self) -> None:
         signature = self._database_signature()
-        if signature != self._rules_signature:
-            logical = self._logical_signature()
+        if signature == self._rules_signature:
+            return
+        # Non-blocking acquire avoids a thundering herd of concurrent UDP threads
+        if not self._reload_lock.acquire(blocking=False):
+            return
+        try:
+            signature = self._database_signature()
+            if signature == self._rules_signature:
+                return
+            rule_sig, cat_state = self._logical_signatures()
+            logical = (rule_sig, cat_state)
             if logical != self._logical_sig:
-                self.reload()
+                self._reload_locked(
+                    reload_categories=(cat_state != self._cat_sig),
+                    flush_os_cache=True,
+                )
             else:
                 self._rules_signature = signature
+        finally:
+            self._reload_lock.release()
 
     def add_block(self, domain: str, rule_type, *, scope="global",
                   client_ip=None, start_at=None, end_at=None,

@@ -16,6 +16,8 @@ class Database:
         self.engine = create_engine(
             f"sqlite:///{path}",
             connect_args={"check_same_thread": False, "timeout": 30},
+            pool_size=10,
+            max_overflow=20,
         )
 
         @event.listens_for(self.engine, "connect")
@@ -23,6 +25,7 @@ class Database:
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute("PRAGMA busy_timeout=10000")
             cur.close()
 
         self.SessionLocal = sessionmaker(bind=self.engine, expire_on_commit=False)

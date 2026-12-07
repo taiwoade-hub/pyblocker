@@ -102,3 +102,55 @@ def test_wildcard_bind_fallback_includes_loopback(tmp_path, monkeypatch):
             srv.stop()
         blocker.close()
         engine.shutdown()
+
+
+def test_concurrent_reload_no_pool_exhaustion_and_reuses_categories(tmp_path, monkeypatch):
+    import threading
+    from unittest.mock import patch
+    import app.blocker.engine as engine_mod
+    from app.core.types import Action
+
+    monkeypatch.setenv("PYBLOCKER_DATA", str(tmp_path))
+    monkeypatch.setattr(engine_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(engine_mod, "DB_PATH", tmp_path / "blocklist.db")
+
+    eng = PyBlockerEngine()
+    try:
+        cid = eng.categories_repo.create("adult-test", "test")
+        eng.categories_repo.add_domains(cid, ["pornhub.com"])
+        eng.categories_repo.set_enabled(cid, True)
+        eng.reload()
+
+        # Simulate a second CLI process adding a user rule
+        eng.rules_repo.create_rule("barnesandnoble.com", RuleType.FOREVER)
+        eng._rules_signature = None  # force change detection
+
+        cat_calls = []
+        orig_domains = eng.categories_repo.domains_for_enabled
+
+        def spy_domains():
+            cat_calls.append(1)
+            return orig_domains()
+
+        errors = []
+
+        def worker():
+            try:
+                eng._reload_if_changed()
+            except Exception as exc:
+                errors.append(exc)
+
+        with patch.object(eng.categories_repo, "domains_for_enabled", side_effect=spy_domains):
+            threads = [threading.Thread(target=worker) for _ in range(25)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10)
+
+        assert not errors
+        # Categories didn't change — should NOT have re-queried category table at all
+        assert len(cat_calls) == 0
+        assert eng.decide("www.barnesandnoble.com").action is Action.BLOCK
+        assert eng.decide("pornhub.com").action is Action.BLOCK
+    finally:
+        eng.shutdown()

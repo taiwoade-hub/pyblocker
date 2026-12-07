@@ -1,6 +1,7 @@
 """Data-access repositories."""
 from __future__ import annotations
 import json
+import time
 from datetime import datetime, timedelta
 from typing import Iterable, List, Optional
 
@@ -153,12 +154,22 @@ class CategoryRepository:
                             "enabled": bool(c.enabled), "domains": int(n or 0)})
             return out
 
+    @staticmethod
+    def _bump_cat_rev(session) -> None:
+        rev = str(time.time_ns())
+        row = session.get(Setting, "cat_rev")
+        if row is None:
+            session.add(Setting(key="cat_rev", value=rev))
+        else:
+            row.value = rev
+
     def set_enabled(self, category_id: int, enabled: bool) -> bool:
         with self.db.session() as s:
             c = s.get(Category, category_id)
             if not c:
                 return False
             c.enabled = enabled
+            self._bump_cat_rev(s)
             return True
 
     def create(self, name: str, description: str = "") -> int:
@@ -220,6 +231,7 @@ class CategoryRepository:
                 .scalar()
                 or 0
             )
+            self._bump_cat_rev(s)
         return int(after - before)
 
     def domains_for_enabled(self) -> set:
@@ -247,6 +259,7 @@ class CategoryRepository:
                 return False
             s.query(Domain).filter(Domain.category_id == category_id).delete()
             s.delete(c)
+            self._bump_cat_rev(s)
             return True
 
 
