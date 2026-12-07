@@ -48,21 +48,83 @@ def _png_chunk(tag: bytes, data: bytes) -> bytes:
     return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", crc)
 
 
-def generate_icon_png(size: int, rgb: Tuple[int, int, int] = (220, 38, 38)) -> bytes:
-    """Create a simple solid-color RGBA PNG with an inner border using stdlib only."""
-    r, g, b = rgb
+def _shield_half_width(ny: float) -> float:
+    """Normalized half-width [0..1] of a heraldic shield at vertical position ny in [0..1]."""
+    if ny < 0.08 or ny > 0.94:
+        return -1.0
+    if ny < 0.22:
+        # Gentle peaked crown at top of shield
+        t = (ny - 0.08) / 0.14
+        return 0.40 * (0.25 + 0.75 * (t ** 0.55))
+    if ny <= 0.54:
+        return 0.40
+    # Smooth curved taper to bottom point
+    t = (ny - 0.54) / 0.40
+    return 0.40 * max(0.0, 1.0 - (t ** 1.65))
+
+
+def _sample_shield_pixel(nx: float, ny: float) -> Tuple[int, int, int, int]:
+    """Return RGBA for normalized coordinate (nx, ny) in [0..1]^2."""
+    dx = abs(nx - 0.5)
+    hw = _shield_half_width(ny)
+    if hw <= 0.0 or dx > hw:
+        return (0, 0, 0, 0)
+
+    # Golden outer rim
+    border_w = 0.062
+    in_top_rim = ny < 0.08 + border_w * 0.95 and dx <= hw
+    in_side_rim = dx >= hw - border_w
+    in_bot_rim = ny > 0.875
+    if in_top_rim or in_side_rim or in_bot_rim:
+        # Soft metallic gold gradient
+        mix = min(1.0, max(0.0, (nx + ny) * 0.5))
+        r = int(242 - 36 * mix)
+        g = int(214 - 54 * mix)
+        b = int(134 - 84 * mix)
+        return (r, g, b, 255)
+
+    # Luminous golden-ivory cross in center of shield
+    v_arm = (dx <= 0.052) and (0.25 <= ny <= 0.72)
+    h_arm = (dx <= 0.175) and (0.375 <= ny <= 0.475)
+    if v_arm or h_arm:
+        return (249, 236, 190, 255)
+
+    # Deep sanctuary navy vertical gradient
+    t = min(1.0, max(0.0, (ny - 0.1) / 0.8))
+    r = int(30 - 15 * t)
+    g = int(51 - 24 * t)
+    b = int(88 - 37 * t)
+    return (r, g, b, 255)
+
+
+def generate_icon_png(size: int, rgb: Tuple[int, int, int] = (20, 33, 61)) -> bytes:
+    """Render an anti-aliased sanctuary navy & gold shield-with-cross RGBA PNG."""
+    del rgb  # preserved in signature for backwards compatibility
     rows = []
-    margin = max(1, size // 8)
+    sub_offsets = (0.25, 0.75)
+    inv_s = 1.0 / float(size)
     for y in range(size):
         row = bytearray([0])  # filter type 0
         for x in range(size):
-            in_border = (
-                x < margin or x >= size - margin or y < margin or y >= size - margin
-            )
-            if in_border:
-                row.extend((15, 23, 42, 255))
+            ar = ag = ab = aa = 0
+            for sy in sub_offsets:
+                ny = (y + sy) * inv_s
+                for sx in sub_offsets:
+                    nx = (x + sx) * inv_s
+                    r, g, b, a = _sample_shield_pixel(nx, ny)
+                    ar += r * a
+                    ag += g * a
+                    ab += b * a
+                    aa += a
+            if aa == 0:
+                row.extend((0, 0, 0, 0))
             else:
-                row.extend((r, g, b, 255))
+                row.extend((
+                    int(ar // aa),
+                    int(ag // aa),
+                    int(ab // aa),
+                    int(aa // 4),
+                ))
         rows.append(bytes(row))
     raw = b"".join(rows)
     ihdr = struct.pack("!IIBBBBB", size, size, 8, 6, 0, 0, 0)
@@ -312,7 +374,7 @@ def _base_manifest(rule_resources: List[dict]) -> dict:
         "declarative_net_request": {"rule_resources": rule_resources},
         "web_accessible_resources": [
             {
-                "resources": ["blocked.html", "blocked.css"],
+                "resources": ["blocked.html", "blocked.css", "blocked.js"],
                 "matches": ["<all_urls>"],
             }
         ],
@@ -338,7 +400,15 @@ def _base_manifest(rule_resources: List[dict]) -> dict:
 def _copy_static_assets(out_dir: Path) -> None:
     if out_dir.resolve() == DEFAULT_EXTENSION_DIR.resolve():
         return
-    for fname in ("blocked.html", "blocked.css", "popup.html", "popup.js", "README.md"):
+    for fname in (
+        "blocked.html",
+        "blocked.css",
+        "blocked.js",
+        "popup.html",
+        "popup.css",
+        "popup.js",
+        "README.md",
+    ):
         src = DEFAULT_EXTENSION_DIR / fname
         dst = out_dir / fname
         if src.is_file() and not dst.exists():
@@ -402,6 +472,7 @@ def build_extension(
         except Exception:
             manifest = _base_manifest(rule_resources)
         manifest.setdefault("declarative_net_request", {})["rule_resources"] = rule_resources
+        manifest["web_accessible_resources"] = _base_manifest(rule_resources)["web_accessible_resources"]
     else:
         manifest = _base_manifest(rule_resources)
 

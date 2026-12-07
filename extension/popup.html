@@ -3,42 +3,80 @@
 <head>
   <meta charset="utf-8">
   <title>PyBlocker Family Shield</title>
-  <style>
-    body {
-      margin: 0;
-      width: 260px;
-      padding: 16px;
-      background: #0f172a;
-      color: #f8fafc;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    }
-    .status {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 700;
-      color: #4ade80;
-      margin-bottom: 10px;
-    }
-    .dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #4ade80;
-    }
-    .meta {
-      font-size: 13px;
-      color: #cbd5e1;
-      line-height: 1.5;
-    }
-  </style>
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="status">
-    <span class="dot"></span>
-    <span>Protection active</span>
+  <div class="wrap">
+    <header class="header">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="34" height="34" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="pShield" x1="20" y1="3" x2="20" y2="37" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#1e3358"/>
+              <stop offset="100%" stop-color="#0f1b33"/>
+            </linearGradient>
+            <linearGradient id="pGold" x1="6" y1="4" x2="34" y2="36" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#f3d88b"/>
+              <stop offset="50%" stop-color="#c9972b"/>
+              <stop offset="100%" stop-color="#f3d88b"/>
+            </linearGradient>
+          </defs>
+          <path d="M20 3.5L33 8.5V19.5C33 28.2 27.4 34.2 20 37C12.6 34.2 7 28.2 7 19.5V8.5L20 3.5Z"
+                fill="url(#pShield)" stroke="url(#pGold)" stroke-width="1.6"/>
+          <path d="M20 11V28M14 17.5H26" stroke="#f7e4a8" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <div class="title">Family Shield</div>
+          <div class="tagline">Guarded in Peace</div>
+        </div>
+      </div>
+      <span class="status-pill">
+        <span class="pulse" aria-hidden="true"></span>
+        ACTIVE
+      </span>
+    </header>
+
+    <section class="stats" aria-label="Protection statistics">
+      <div class="stat-card">
+        <div class="stat-value" id="domain-count">—</div>
+        <div class="stat-label">Domains Blocked</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="ruleset-count">—</div>
+        <div class="stat-label">Active Rulesets</div>
+      </div>
+    </section>
+
+    <ul class="shields" aria-label="Active protections">
+      <li>
+        <span class="check" aria-hidden="true">&#10003;</span>
+        <span>Adult &amp; Pornography Sites</span>
+      </li>
+      <li>
+        <span class="check" aria-hidden="true">&#10003;</span>
+        <span>Adult Ads &amp; Popunder Networks</span>
+      </li>
+      <li>
+        <span class="check" aria-hidden="true">&#10003;</span>
+        <span>SafeSearch (Google · Bing · DDG · YT)</span>
+      </li>
+      <li>
+        <span class="check" aria-hidden="true">&#10003;</span>
+        <span>Hostname Keyword Shield</span>
+      </li>
+    </ul>
+
+    <div class="verse-box">
+      <p>&ldquo;Above all else, guard your heart, for everything you do flows from it.&rdquo;</p>
+      <span>Proverbs 4:23</span>
+    </div>
+
+    <footer class="footer">
+      <span class="updated" id="updated-at">Updated —</span>
+      <button type="button" class="preview-btn" id="preview-btn">Preview Shield</button>
+    </footer>
   </div>
-  <div class="meta" id="meta">Loading blocklist stats...</div>
+
   <script src="popup.js"></script>
 </body>
 </html>

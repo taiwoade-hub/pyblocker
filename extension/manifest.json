@@ -57,7 +57,8 @@
     {
       "resources": [
         "blocked.html",
-        "blocked.css"
+        "blocked.css",
+        "blocked.js"
       ],
       "matches": [
         "<all_urls>"
