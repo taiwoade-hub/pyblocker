@@ -64,41 +64,23 @@ def _shield_half_width(ny: float) -> float:
 
 
 def _sample_shield_pixel(nx: float, ny: float) -> Tuple[int, int, int, int]:
-    """Return RGBA for normalized coordinate (nx, ny) in [0..1]^2."""
+    """Return flat solid RGBA for normalized coordinate (nx, ny) in [0..1]^2."""
     dx = abs(nx - 0.5)
     hw = _shield_half_width(ny)
     if hw <= 0.0 or dx > hw:
         return (0, 0, 0, 0)
 
-    # Golden outer rim
-    border_w = 0.062
-    in_top_rim = ny < 0.08 + border_w * 0.95 and dx <= hw
-    in_side_rim = dx >= hw - border_w
-    in_bot_rim = ny > 0.875
-    if in_top_rim or in_side_rim or in_bot_rim:
-        # Soft metallic gold gradient
-        mix = min(1.0, max(0.0, (nx + ny) * 0.5))
-        r = int(242 - 36 * mix)
-        g = int(214 - 54 * mix)
-        b = int(134 - 84 * mix)
-        return (r, g, b, 255)
-
-    # Luminous golden-ivory cross in center of shield
-    v_arm = (dx <= 0.052) and (0.25 <= ny <= 0.72)
-    h_arm = (dx <= 0.175) and (0.375 <= ny <= 0.475)
+    # Pure white cross centered inside flat solid #111827 shield
+    v_arm = (dx <= 0.055) and (0.24 <= ny <= 0.72)
+    h_arm = (dx <= 0.18) and (0.37 <= ny <= 0.475)
     if v_arm or h_arm:
-        return (249, 236, 190, 255)
+        return (255, 255, 255, 255)
 
-    # Deep sanctuary navy vertical gradient
-    t = min(1.0, max(0.0, (ny - 0.1) / 0.8))
-    r = int(30 - 15 * t)
-    g = int(51 - 24 * t)
-    b = int(88 - 37 * t)
-    return (r, g, b, 255)
+    return (17, 24, 39, 255)
 
 
-def generate_icon_png(size: int, rgb: Tuple[int, int, int] = (20, 33, 61)) -> bytes:
-    """Render an anti-aliased sanctuary navy & gold shield-with-cross RGBA PNG."""
+def generate_icon_png(size: int, rgb: Tuple[int, int, int] = (17, 24, 39)) -> bytes:
+    """Render a clean flat anti-aliased shield-with-cross RGBA PNG (no gradients)."""
     del rgb  # preserved in signature for backwards compatibility
     rows = []
     sub_offsets = (0.25, 0.75)

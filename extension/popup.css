@@ -1,31 +1,3 @@
-:root {
-  --bg: #faf8f4;
-  --surface: #ffffff;
-  --surface-soft: #f5f0e4;
-  --border: rgba(184, 140, 48, 0.24);
-  --border-subtle: rgba(20, 33, 61, 0.08);
-  --text: #14213d;
-  --muted: #5a6780;
-  --gold: #a97c1e;
-  --emerald: #15803d;
-  --emerald-bg: rgba(21, 128, 61, 0.11);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1120;
-    --surface: #121c31;
-    --surface-soft: #17243f;
-    --border: rgba(231, 197, 110, 0.22);
-    --border-subtle: rgba(255, 255, 255, 0.08);
-    --text: #f7f4ec;
-    --muted: #9aa7be;
-    --gold: #e7c56e;
-    --emerald: #4ade80;
-    --emerald-bg: rgba(74, 222, 128, 0.14);
-  }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -33,14 +5,15 @@
 body {
   margin: 0;
   width: 332px;
-  background: var(--bg);
-  color: var(--text);
+  background: #ffffff;
+  color: #111827;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 .wrap {
   padding: 16px;
+  background: #ffffff;
 }
 
 .header {
@@ -48,7 +21,9 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #f3f4f6;
 }
 
 .brand {
@@ -61,48 +36,41 @@ body {
   font-family: Georgia, "Palatino Linotype", serif;
   font-size: 16px;
   font-weight: 700;
+  letter-spacing: 0.02em;
   line-height: 1.15;
+  color: #111827;
 }
 
 .tagline {
   font-size: 11px;
-  color: var(--gold);
-  letter-spacing: 0.04em;
+  color: #6b7280;
   margin-top: 2px;
 }
 
 .status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-block;
   padding: 4px 10px;
   border-radius: 999px;
-  background: var(--emerald-bg);
-  color: var(--emerald);
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
-}
-
-.pulse {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--emerald);
 }
 
 .stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .stat-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 11px 12px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 10px 12px;
   text-align: center;
 }
 
@@ -110,22 +78,22 @@ body {
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--text);
+  color: #111827;
 }
 
 .stat-label {
   font-size: 11px;
-  color: var(--muted);
+  color: #6b7280;
   margin-top: 2px;
 }
 
 .shields {
   list-style: none;
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -136,7 +104,7 @@ body {
   align-items: center;
   gap: 9px;
   font-size: 12.5px;
-  color: var(--text);
+  color: #111827;
 }
 
 .check {
@@ -146,17 +114,18 @@ body {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--emerald-bg);
-  color: var(--emerald);
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
   font-size: 11px;
   font-weight: 700;
   flex-shrink: 0;
 }
 
 .verse-box {
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
   padding: 10px 12px;
   margin-bottom: 12px;
 }
@@ -167,7 +136,7 @@ body {
   font-size: 12px;
   font-style: italic;
   line-height: 1.45;
-  color: var(--text);
+  color: #111827;
 }
 
 .verse-box span {
@@ -175,23 +144,23 @@ body {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--gold);
+  color: #4b5563;
 }
 
 .footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+  border-top: 1px solid #f3f4f6;
   font-size: 11px;
-  color: var(--muted);
+  color: #6b7280;
 }
 
 .preview-btn {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
   font-size: 11px;
   font-weight: 600;
   padding: 5px 10px;
@@ -200,5 +169,5 @@ body {
 }
 
 .preview-btn:hover {
-  background: var(--surface-soft);
+  background: #f9fafb;
 }
