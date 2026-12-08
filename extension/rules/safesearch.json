@@ -22,7 +22,7 @@
       }
     },
     "condition": {
-      "regexFilter": "^https?://(www\\.|m\\.)?google\\.[a-z.]+/search",
+      "regexFilter": "^https?://(www\\.|m\\.)?google\\.[a-z.]+/(search|imghp|imgres|videohp)",
       "resourceTypes": [
         "main_frame"
       ]
@@ -312,6 +312,74 @@
         "main_frame",
         "sub_frame",
         "xmlhttprequest"
+      ]
+    }
+  },
+  {
+    "id": 13,
+    "priority": 3,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://(www\\.|m\\.)?google\\.[a-z.]+/(safesearch|preferences)",
+      "isUrlFilterCaseSensitive": false,
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 14,
+    "priority": 3,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "urlFilter": "||bing.com/account/general",
+      "isUrlFilterCaseSensitive": false,
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 15,
+    "priority": 3,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "urlFilter": "||duckduckgo.com/settings",
+      "isUrlFilterCaseSensitive": false,
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 16,
+    "priority": 3,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "urlFilter": "||search.brave.com/settings",
+      "isUrlFilterCaseSensitive": false,
+      "resourceTypes": [
+        "main_frame"
       ]
     }
   }

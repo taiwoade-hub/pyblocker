@@ -51,6 +51,39 @@ ADULT_KEYWORDS = (
 # Keywords safe for browser DNR hostname matching (avoids broad "sex" false positives)
 EXTENSION_KEYWORDS = tuple(ADULT_KEYWORDS) + ("sex-video", "sex-cam", "freesex")
 
+# Explicit keywords for browser search-query & social-path blocking (zero false positives)
+SEARCH_QUERY_KEYWORDS = (
+    "porn",
+    "pornhub",
+    "xvideos",
+    "xnxx",
+    "xhamster",
+    "redtube",
+    "youporn",
+    "spankbang",
+    "eporner",
+    "youjizz",
+    "hentai",
+    "nhentai",
+    "rule34",
+    "nsfw",
+    "chaturbate",
+    "stripchat",
+    "camsoda",
+    "camgirl",
+    "onlyfans",
+    "fansly",
+    "brazzers",
+    "bangbros",
+    "milf",
+    "sexcam",
+    "livesex",
+    "sexvideo",
+    "xxx",
+    "gonewild",
+    "erotica",
+)
+
 SEX_TOKEN_RE = re.compile(
     r"(^|[.\-0-9])(free|hot|live|real|my|best)?sex(y)?([.\-0-9]|cam|tube|chat|video|movie)"
 )

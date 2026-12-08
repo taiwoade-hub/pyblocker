@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import struct
+import zipfile
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +16,7 @@ from ..blocker.blocklists import (
     BUILTIN_BYPASS_DOMAINS,
     parse_list,
 )
-from ..blocker.keywords import EXTENSION_KEYWORDS
+from ..blocker.keywords import EXTENSION_KEYWORDS, SEARCH_QUERY_KEYWORDS
 from ..core.constants import DATA_DIR
 from ..storage.models import Category, Domain
 
@@ -226,7 +227,7 @@ def build_safesearch_rules() -> List[dict]:
                 },
             },
             "condition": {
-                "regexFilter": r"^https?://(www\.|m\.)?google\.[a-z.]+/search",
+                "regexFilter": r"^https?://(www\.|m\.)?google\.[a-z.]+/(search|imghp|imgres|videohp)",
                 "resourceTypes": ["main_frame"],
             },
         },
@@ -450,6 +451,124 @@ def build_safesearch_rules() -> List[dict]:
                 "resourceTypes": ["main_frame", "sub_frame", "xmlhttprequest"],
             },
         },
+        # Block SafeSearch toggle / preference pages so SafeSearch cannot be switched OFF
+        {
+            "id": 13,
+            "priority": 3,
+            "action": {
+                "type": "redirect",
+                "redirect": {"extensionPath": "/blocked.html"},
+            },
+            "condition": {
+                "regexFilter": r"^https?://(www\.|m\.)?google\.[a-z.]+/(safesearch|preferences)",
+                "isUrlFilterCaseSensitive": False,
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 14,
+            "priority": 3,
+            "action": {
+                "type": "redirect",
+                "redirect": {"extensionPath": "/blocked.html"},
+            },
+            "condition": {
+                "urlFilter": "||bing.com/account/general",
+                "isUrlFilterCaseSensitive": False,
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 15,
+            "priority": 3,
+            "action": {
+                "type": "redirect",
+                "redirect": {"extensionPath": "/blocked.html"},
+            },
+            "condition": {
+                "urlFilter": "||duckduckgo.com/settings",
+                "isUrlFilterCaseSensitive": False,
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 16,
+            "priority": 3,
+            "action": {
+                "type": "redirect",
+                "redirect": {"extensionPath": "/blocked.html"},
+            },
+            "condition": {
+                "urlFilter": "||search.brave.com/settings",
+                "isUrlFilterCaseSensitive": False,
+                "resourceTypes": ["main_frame"],
+            },
+        },
+    ]
+
+
+def build_search_keyword_rules(keywords: Sequence[str] = SEARCH_QUERY_KEYWORDS) -> List[dict]:
+    """Return DNR rules blocking explicit adult search queries & social NSFW paths."""
+    joined = "|".join(re.escape(kw) for kw in keywords)
+    query_regex = rf"^https?://[^/]+/[^?]*\?[^#]*({joined})"
+    path_regex = rf"^https?://[^/]+/(r|tag|tags|hashtag|explore|search)/[^?#]*({joined})"
+    return [
+        {
+            "id": 1,
+            "priority": 3,
+            "action": {
+                "type": "redirect",
+                "redirect": {"extensionPath": "/blocked.html"},
+            },
+            "condition": {
+                "regexFilter": query_regex,
+                "isUrlFilterCaseSensitive": False,
+                "requestDomains": [
+                    "google.com",
+                    "bing.com",
+                    "duckduckgo.com",
+                    "search.yahoo.com",
+                    "search.brave.com",
+                    "ecosia.org",
+                    "qwant.com",
+                    "startpage.com",
+                    "yandex.com",
+                    "yandex.ru",
+                    "youtube.com",
+                    "reddit.com",
+                    "x.com",
+                    "twitter.com",
+                    "pinterest.com",
+                    "tumblr.com",
+                    "tiktok.com",
+                    "instagram.com",
+                ],
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 2,
+            "priority": 3,
+            "action": {
+                "type": "redirect",
+                "redirect": {"extensionPath": "/blocked.html"},
+            },
+            "condition": {
+                "regexFilter": path_regex,
+                "isUrlFilterCaseSensitive": False,
+                "requestDomains": [
+                    "reddit.com",
+                    "old.reddit.com",
+                    "x.com",
+                    "twitter.com",
+                    "tumblr.com",
+                    "pinterest.com",
+                    "instagram.com",
+                    "tiktok.com",
+                ],
+                "resourceTypes": ["main_frame"],
+            },
+        },
     ]
 
 
@@ -534,6 +653,9 @@ def _base_manifest(rule_resources: List[dict]) -> dict:
             "default_popup": "popup.html",
             "default_title": "PyBlocker Family Shield",
         },
+        "background": {
+            "service_worker": "background.js",
+        },
         "incognito": "spanning",
         "icons": {
             "16": "icons/icon16.png",
@@ -553,6 +675,7 @@ def _copy_static_assets(out_dir: Path) -> None:
     if out_dir.resolve() == DEFAULT_EXTENSION_DIR.resolve():
         return
     for fname in (
+        "background.js",
         "blocked.html",
         "blocked.css",
         "blocked.js",
@@ -595,6 +718,9 @@ def build_extension(
     (rules_dir / "keywords.json").write_text(
         json.dumps(build_keyword_rules(), indent=2) + "\n", encoding="utf-8"
     )
+    (rules_dir / "search_keywords.json").write_text(
+        json.dumps(build_search_keyword_rules(), indent=2) + "\n", encoding="utf-8"
+    )
 
     if domains_override is not None:
         domains = reduce_suffixes(domains_override)[:max_domains]
@@ -604,6 +730,7 @@ def build_extension(
     rule_resources = [
         {"id": "safesearch", "enabled": True, "path": "rules/safesearch.json"},
         {"id": "keywords", "enabled": True, "path": "rules/keywords.json"},
+        {"id": "search_keywords", "enabled": True, "path": "rules/search_keywords.json"},
     ]
 
     adult_files: List[str] = []
@@ -625,6 +752,7 @@ def build_extension(
             manifest = _base_manifest(rule_resources)
         manifest.setdefault("declarative_net_request", {})["rule_resources"] = rule_resources
         manifest["web_accessible_resources"] = _base_manifest(rule_resources)["web_accessible_resources"]
+        manifest["background"] = _base_manifest(rule_resources)["background"]
     else:
         manifest = _base_manifest(rule_resources)
 
@@ -633,6 +761,7 @@ def build_extension(
     meta = {
         "domains": len(domains),
         "adult_files": len(adult_files),
+        "rulesets": len(rule_resources),
         "built": datetime.now(timezone.utc).isoformat(),
     }
     (rules_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -643,3 +772,37 @@ def build_extension(
         "adult_files": adult_files,
         "rulesets": len(rule_resources),
     }
+
+
+def pack_extension(
+    ext_dir: Optional[str | Path] = None,
+    dest_dir: Optional[str | Path] = None,
+) -> Dict[str, str]:
+    """Package extension/ into distributable .zip and Firefox .xpi archives."""
+    src = Path(ext_dir) if ext_dir is not None else DEFAULT_EXTENSION_DIR
+    out_base = Path(dest_dir) if dest_dir is not None else (src.parent / "dist")
+    out_base.mkdir(parents=True, exist_ok=True)
+
+    zip_path = out_base / "pyblocker-family-shield.zip"
+    xpi_path = out_base / "pyblocker-family-shield.xpi"
+
+    skip_prefixes = ("_metadata", "__pycache__")
+    skip_files = {"limitaion", "README.md"}
+
+    files: List[Tuple[Path, str]] = []
+    for p in sorted(src.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(src)
+        if any(part in skip_prefixes for part in rel.parts):
+            continue
+        if rel.name in skip_files:
+            continue
+        files.append((p, rel.as_posix()))
+
+    for archive in (zip_path, xpi_path):
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for abs_p, arcname in files:
+                zf.write(abs_p, arcname)
+
+    return {"zip": str(zip_path), "xpi": str(xpi_path), "files": str(len(files))}

@@ -17,16 +17,43 @@ from typing import Dict, List
 
 EXTENSION_GECKO_ID = "family-shield@pyblocker.local"
 
+_BASE_BLOCKED_URLS = [
+    "chrome://flags",
+    "chrome://settings/security",
+    "brave://flags",
+    "brave://settings/privacy",
+    "brave://settings/security",
+    "edge://flags",
+    "edge://settings/privacy",
+    "opera://flags",
+    "vivaldi://flags",
+]
 
-def build_chromium_policy(allow_incognito: bool = False) -> Dict[str, object]:
+_EXTENSION_LOCK_URLS = [
+    "chrome://extensions",
+    "brave://extensions",
+    "edge://extensions",
+    "opera://extensions",
+    "vivaldi://extensions",
+]
+
+
+def build_chromium_policy(
+    allow_incognito: bool = False,
+    lock_extensions: bool = False,
+) -> Dict[str, object]:
     """Build Chromium/Edge/Brave/Opera/Vivaldi managed policy dict."""
     incognito_val = 0 if allow_incognito else 1
+    blocked_urls = list(_BASE_BLOCKED_URLS)
+    if lock_extensions:
+        blocked_urls.extend(_EXTENSION_LOCK_URLS)
     return {
         "DnsOverHttpsMode": "off",
         "BuiltInDnsClientEnabled": False,
         "ForceGoogleSafeSearch": True,
         "ForceYouTubeRestrict": 2,
         "ForceBingSafeSearch": 2,
+        "SafeSitesFilterBehavior": 1,
         "IncognitoModeAvailability": incognito_val,
         "InPrivateModeAvailability": incognito_val,
         "BrowserGuestModeEnabled": False,
@@ -34,14 +61,27 @@ def build_chromium_policy(allow_incognito: bool = False) -> Dict[str, object]:
         "TorDisabled": True,
         "BraveVPNDisabled": 1,
         "EdgeSecureNetworkEnabled": False,
+        "URLBlocklist": blocked_urls,
     }
 
 
-def build_firefox_policies(allow_incognito: bool = False) -> Dict[str, object]:
+def build_firefox_policies(
+    allow_incognito: bool = False,
+    lock_extensions: bool = False,
+    force_xpi_url: str | None = None,
+) -> Dict[str, object]:
     """Build Firefox / LibreWolf / Waterfox / Floorp / Zen enterprise policies."""
-    return {
+    ext_entry: Dict[str, object] = {"private_browsing": True}
+    if force_xpi_url:
+        ext_entry["installation_mode"] = "force_installed"
+        ext_entry["install_url"] = force_xpi_url
+    pols: Dict[str, object] = {
         "DNSOverHTTPS": {"Enabled": False, "Locked": True},
         "DisablePrivateBrowsing": not allow_incognito,
+        "DisableSafeMode": True,
+        "BlockAboutConfig": True,
+        "BlockAboutProfiles": True,
+        "BlockAboutSupport": True,
         "SearchEngines": {"PreventInstalls": False},
         "Preferences": {
             "network.trr.mode": {"Value": 5, "Status": "locked"},
@@ -49,11 +89,12 @@ def build_firefox_policies(allow_incognito: bool = False) -> Dict[str, object]:
             "browser.safebrowsing.phishing.enabled": {"Value": True, "Status": "locked"},
         },
         "ExtensionSettings": {
-            EXTENSION_GECKO_ID: {
-                "private_browsing": True,
-            },
+            EXTENSION_GECKO_ID: ext_entry,
         },
     }
+    if lock_extensions:
+        pols["BlockAboutAddons"] = True
+    return pols
 
 
 CHROMIUM_POLICY: Dict[str, object] = build_chromium_policy(allow_incognito=False)
@@ -116,6 +157,12 @@ def _apply_windows_registry(policy: Dict[str, object]) -> List[str]:
                     winreg.SetValueEx(key, k, 0, winreg.REG_DWORD, v)
                 elif isinstance(v, str):
                     winreg.SetValueEx(key, k, 0, winreg.REG_SZ, v)
+                elif isinstance(v, list):
+                    with winreg.CreateKeyEx(
+                        winreg.HKEY_LOCAL_MACHINE, f"{subkey}\\{k}", 0, winreg.KEY_SET_VALUE
+                    ) as list_key:
+                        for idx, item in enumerate(v, start=1):
+                            winreg.SetValueEx(list_key, str(idx), 0, winreg.REG_SZ, str(item))
         written.append(f"HKLM\\{subkey}")
     return written
 
@@ -169,10 +216,22 @@ def _merge_firefox_policies(existing_pols: Dict[str, object], target_pols: Dict[
     return merged
 
 
-def apply(root: str | Path = "/", allow_incognito: bool = False) -> List[str]:
+def apply(
+    root: str | Path = "/",
+    allow_incognito: bool = False,
+    lock_extensions: bool = False,
+    force_xpi_url: str | None = None,
+) -> List[str]:
     """Write managed policies for all supported Chromium-family and Gecko-family browsers."""
-    chrom_policy = build_chromium_policy(allow_incognito=allow_incognito)
-    ff_policy = build_firefox_policies(allow_incognito=allow_incognito)
+    chrom_policy = build_chromium_policy(
+        allow_incognito=allow_incognito,
+        lock_extensions=lock_extensions,
+    )
+    ff_policy = build_firefox_policies(
+        allow_incognito=allow_incognito,
+        lock_extensions=lock_extensions,
+        force_xpi_url=force_xpi_url,
+    )
 
     if sys.platform == "win32" and str(root) == "/":
         return _apply_windows_registry(chrom_policy)
@@ -217,6 +276,21 @@ def apply(root: str | Path = "/", allow_incognito: bool = False) -> List[str]:
     return written
 
 
+def policy_file_paths(root: str | Path = "/") -> List[Path]:
+    """Return existing PyBlocker-managed browser policy files (for lockdown immutability)."""
+    r = _root_path(root)
+    paths: List[Path] = []
+    for _, _, managed_rel, _ in _CHROMIUM_TARGETS:
+        p = r / managed_rel / "pyblocker.json"
+        if p.is_file():
+            paths.append(p)
+    for _, _, policy_rel, _ in _FIREFOX_TARGETS:
+        p = r / policy_rel
+        if p.is_file():
+            paths.append(p)
+    return paths
+
+
 def remove(root: str | Path = "/") -> List[str]:
     """Remove PyBlocker browser policies and restore any Firefox backups."""
     if sys.platform == "win32" and str(root) == "/":
@@ -244,7 +318,7 @@ def remove(root: str | Path = "/") -> List[str]:
                 data = {}
             policies_obj = data.get("policies") if isinstance(data, dict) else None
             if isinstance(policies_obj, dict):
-                for k in FIREFOX_POLICIES:
+                for k in list(FIREFOX_POLICIES.keys()) + ["BlockAboutAddons"]:
                     if k == "Preferences" and isinstance(policies_obj.get(k), dict):
                         for pk in FIREFOX_POLICIES["Preferences"]:  # type: ignore[union-attr]
                             policies_obj[k].pop(pk, None)

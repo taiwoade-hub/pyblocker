@@ -1,0 +1,66 @@
+[
+  {
+    "id": 1,
+    "priority": 3,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://[^/]+/[^?]*\\?[^#]*(porn|pornhub|xvideos|xnxx|xhamster|redtube|youporn|spankbang|eporner|youjizz|hentai|nhentai|rule34|nsfw|chaturbate|stripchat|camsoda|camgirl|onlyfans|fansly|brazzers|bangbros|milf|sexcam|livesex|sexvideo|xxx|gonewild|erotica)",
+      "isUrlFilterCaseSensitive": false,
+      "requestDomains": [
+        "google.com",
+        "bing.com",
+        "duckduckgo.com",
+        "search.yahoo.com",
+        "search.brave.com",
+        "ecosia.org",
+        "qwant.com",
+        "startpage.com",
+        "yandex.com",
+        "yandex.ru",
+        "youtube.com",
+        "reddit.com",
+        "x.com",
+        "twitter.com",
+        "pinterest.com",
+        "tumblr.com",
+        "tiktok.com",
+        "instagram.com"
+      ],
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 3,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://[^/]+/(r|tag|tags|hashtag|explore|search)/[^?#]*(porn|pornhub|xvideos|xnxx|xhamster|redtube|youporn|spankbang|eporner|youjizz|hentai|nhentai|rule34|nsfw|chaturbate|stripchat|camsoda|camgirl|onlyfans|fansly|brazzers|bangbros|milf|sexcam|livesex|sexvideo|xxx|gonewild|erotica)",
+      "isUrlFilterCaseSensitive": false,
+      "requestDomains": [
+        "reddit.com",
+        "old.reddit.com",
+        "x.com",
+        "twitter.com",
+        "tumblr.com",
+        "pinterest.com",
+        "instagram.com",
+        "tiktok.com"
+      ],
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  }
+]

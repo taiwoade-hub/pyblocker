@@ -1,11 +1,13 @@
-"""Admin password lock for Family Shield protection."""
+"""Admin password lock & permanent cooling-off delay guard for Family Shield."""
 from __future__ import annotations
 import hashlib
 import hmac
 import os
 import secrets
 import sys
-from typing import Optional
+import time
+from datetime import datetime
+from typing import Dict, Optional
 
 import typer
 from rich.console import Console
@@ -13,8 +15,130 @@ from rich.console import Console
 from .constants import is_termux
 
 LOCK_KEY = "lock_hash"
+DELAY_SECONDS_KEY = "lock_delay_seconds"
+UNLOCK_REQUEST_KEY = "lock_unlock_requested_at"
 _ITERATIONS = 200_000
 _console = Console()
+
+
+def get_unlock_delay(engine) -> int:
+    """Return configured cooling-off delay in seconds (0 = immediate unlock with password)."""
+    raw = engine.settings_repo.get(DELAY_SECONDS_KEY)
+    if not raw:
+        return 0
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 0
+
+
+def set_unlock_delay(engine, seconds: int) -> None:
+    """Configure cooling-off delay in seconds (0 disables the delay)."""
+    secs = max(0, int(seconds))
+    if secs == 0:
+        engine.settings_repo.delete(DELAY_SECONDS_KEY)
+        engine.settings_repo.delete(UNLOCK_REQUEST_KEY)
+    else:
+        engine.settings_repo.set(DELAY_SECONDS_KEY, str(secs))
+
+
+def unlock_request_status(engine, now: Optional[float] = None) -> Dict[str, object]:
+    """Return current cooling-off delay status and remaining wait time."""
+    ts_now = float(now if now is not None else time.time())
+    delay = get_unlock_delay(engine)
+    raw_req = engine.settings_repo.get(UNLOCK_REQUEST_KEY)
+    req_ts: Optional[float] = None
+    if raw_req:
+        try:
+            req_ts = float(raw_req)
+        except (TypeError, ValueError):
+            req_ts = None
+    if delay <= 0:
+        return {
+            "delay_seconds": 0,
+            "requested_at": None,
+            "eligible_at": None,
+            "remaining_seconds": 0.0,
+            "ready": True,
+        }
+    if req_ts is None:
+        return {
+            "delay_seconds": delay,
+            "requested_at": None,
+            "eligible_at": None,
+            "remaining_seconds": float(delay),
+            "ready": False,
+        }
+    eligible_at = req_ts + delay
+    remaining = max(0.0, eligible_at - ts_now)
+    return {
+        "delay_seconds": delay,
+        "requested_at": req_ts,
+        "eligible_at": eligible_at,
+        "remaining_seconds": remaining,
+        "ready": remaining <= 0.0,
+    }
+
+
+def request_unlock_countdown(engine, now: Optional[float] = None) -> Dict[str, object]:
+    """Start (or read existing) cooling-off unlock countdown."""
+    ts_now = float(now if now is not None else time.time())
+    cur = unlock_request_status(engine, now=ts_now)
+    if cur["delay_seconds"] > 0 and cur["requested_at"] is None:
+        engine.settings_repo.set(UNLOCK_REQUEST_KEY, str(ts_now))
+        return unlock_request_status(engine, now=ts_now)
+    return cur
+
+
+def cancel_unlock_request(engine) -> bool:
+    """Cancel any pending cooling-off unlock countdown immediately."""
+    return engine.settings_repo.delete(UNLOCK_REQUEST_KEY)
+
+
+def format_remaining(seconds: float) -> str:
+    """Format remaining seconds cleanly (e.g. '2d 04h', '23h 45m', '45s')."""
+    total = max(0, int(round(seconds)))
+    days, rem = divmod(total, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins, secs = divmod(rem, 60)
+    if days > 0:
+        return f"{days}d {hours:02d}h {mins:02d}m"
+    if hours > 0:
+        return f"{hours}h {mins:02d}m"
+    if mins > 0:
+        return f"{mins}m {secs:02d}s"
+    return f"{secs}s"
+
+
+def _check_cooling_off(engine, action: str, now: Optional[float] = None) -> bool:
+    """Enforce active cooling-off delay. Returns True if allowed now, False if still locked."""
+    delay = get_unlock_delay(engine)
+    if delay <= 0:
+        return True
+    st = unlock_request_status(engine, now=now)
+    if st["requested_at"] is None:
+        st = request_unlock_countdown(engine, now=now)
+        elig = datetime.fromtimestamp(float(st["eligible_at"])).strftime("%Y-%m-%d %H:%M")
+        _console.print(
+            f"[yellow]⏳ Permanent cooling-off lock active ({action}).[/]\n"
+            f"   Unlock countdown started: [bold]{format_remaining(float(st['remaining_seconds']))}[/] remaining "
+            f"(eligible after [bold]{elig}[/]).\n"
+            f"   Protection remains [bold green]100% ACTIVE[/] during the wait.\n"
+            f"   [dim]Changed your mind? Cancel anytime: ./pyblocker-run.sh lockdown cancel[/]"
+        )
+        return False
+    if not st["ready"]:
+        elig = datetime.fromtimestamp(float(st["eligible_at"])).strftime("%Y-%m-%d %H:%M")
+        _console.print(
+            f"[yellow]⏳ Permanent cooling-off lock active ({action}).[/]\n"
+            f"   Time remaining: [bold]{format_remaining(float(st['remaining_seconds']))}[/] "
+            f"(eligible after [bold]{elig}[/]).\n"
+            f"   [dim]Cancel unlock request anytime: ./pyblocker-run.sh lockdown cancel[/]"
+        )
+        return False
+    # Delay elapsed — consume the pending request and allow this unlock
+    engine.settings_repo.delete(UNLOCK_REQUEST_KEY)
+    return True
 
 
 def _hash_password(password: str, salt: Optional[bytes] = None) -> str:
@@ -93,62 +217,70 @@ def require_unlock(
     action: str,
     password: Optional[str] = None,
     max_attempts: int = 3,
+    enforce_delay: bool = True,
 ) -> None:
-    """Exit with code 2 unless Family Shield is unlocked or valid password given."""
-    if not is_locked(engine):
-        return
-    pw = password if password is not None else os.environ.get("PYBLOCKER_PASSWORD")
-    if pw is not None:
-        if not verify(engine, pw):
-            _console.print("[red]✗ Incorrect Family Shield password.[/]")
-            raise typer.Exit(2)
-        return
-
-    if not sys.stdin.isatty():
-        _console.print(
-            f"[red]✗ Locked ({action}) — pass --password or set PYBLOCKER_PASSWORD.[/]"
-        )
-        raise typer.Exit(2)
-
-    attempts = max(1, int(max_attempts))
-    for attempt in range(1, attempts + 1):
-        try:
-            entered = typer.prompt(
-                f"Family Shield is locked ({action}). Enter password",
-                hide_input=True,
-            )
-        except Exception:
-            _console.print("[red]✗ Password required.[/]")
-            raise typer.Exit(2)
-        if verify(engine, entered):
-            return
-        left = attempts - attempt
-        if left > 0:
-            _console.print(f"[yellow]✗ Incorrect password ({left} attempt(s) left).[/]")
-        else:
-            reset_hint = (
-                "./pyblocker-run.sh lock --reset"
-                if is_termux()
-                else "sudo ./pyblocker-run.sh lock --reset"
-            )
+    """Exit with code 2 if password fails, or code 3 if permanent cooling-off delay is pending."""
+    if is_locked(engine):
+        pw = password if password is not None else os.environ.get("PYBLOCKER_PASSWORD")
+        if pw is not None:
+            if not verify(engine, pw):
+                _console.print("[red]✗ Incorrect Family Shield password.[/]")
+                raise typer.Exit(2)
+        elif not sys.stdin.isatty():
             _console.print(
-                f"[red]✗ Incorrect Family Shield password.[/] "
-                f"[dim](Forgot it? Reset with: {reset_hint})[/]"
+                f"[red]✗ Locked ({action}) — pass --password or set PYBLOCKER_PASSWORD.[/]"
             )
             raise typer.Exit(2)
+        else:
+            attempts = max(1, int(max_attempts))
+            unlocked = False
+            for attempt in range(1, attempts + 1):
+                try:
+                    entered = typer.prompt(
+                        f"Family Shield is locked ({action}). Enter password",
+                        hide_input=True,
+                    )
+                except Exception:
+                    _console.print("[red]✗ Password required.[/]")
+                    raise typer.Exit(2)
+                if verify(engine, entered):
+                    unlocked = True
+                    break
+                left = attempts - attempt
+                if left > 0:
+                    _console.print(f"[yellow]✗ Incorrect password ({left} attempt(s) left).[/]")
+                else:
+                    reset_hint = (
+                        "./pyblocker-run.sh lock --reset"
+                        if is_termux()
+                        else "sudo ./pyblocker-run.sh lock --reset"
+                    )
+                    _console.print(
+                        f"[red]✗ Incorrect Family Shield password.[/] "
+                        f"[dim](Forgot it? Reset with: {reset_hint})[/]"
+                    )
+                    raise typer.Exit(2)
+            if not unlocked:
+                raise typer.Exit(2)
+
+    if enforce_delay and not _check_cooling_off(engine, action):
+        raise typer.Exit(3)
 
 
-def require_tui_unlock(engine, console, action: str) -> bool:
+def require_tui_unlock(engine, console, action: str, enforce_delay: bool = True) -> bool:
     """Prompt inside the interactive TUI when locked; return True if unlocked."""
-    if not is_locked(engine):
-        return True
-    from ..tui.widgets.dialogs import ask_password
+    if is_locked(engine):
+        from ..tui.widgets.dialogs import ask_password
 
-    pw = ask_password(f"Family Shield locked ({action}) — enter password:")
-    if pw is None:
+        pw = ask_password(f"Family Shield locked ({action}) — enter password:")
+        if pw is None:
+            return False
+        if not verify(engine, pw):
+            console.print("[red]✗ Incorrect Family Shield password.[/]")
+            input("press ENTER to continue")
+            return False
+
+    if enforce_delay and not _check_cooling_off(engine, action):
+        input("press ENTER to continue")
         return False
-    if verify(engine, pw):
-        return True
-    console.print("[red]✗ Incorrect Family Shield password.[/]")
-    input("press ENTER to continue")
-    return False
+    return True

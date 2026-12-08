@@ -59,7 +59,7 @@
     const res = await fetch(api.runtime.getURL("rules/meta.json"));
     const data = await res.json();
     const count = Number(data.domains || 0);
-    const rulesets = Number(data.adult_files || 0) + 2; // adult_* + safesearch + keywords
+    const rulesets = Number(data.rulesets || (Number(data.adult_files || 0) + 3));
     const built = data.built ? String(data.built).split("T")[0] : "—";
     if (domEl) domEl.textContent = count.toLocaleString();
     if (setEl) setEl.textContent = String(rulesets);

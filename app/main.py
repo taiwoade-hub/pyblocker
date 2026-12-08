@@ -438,9 +438,11 @@ def termux_guide():
         f"    • [bold green]family-filter-dns.cleanbrowsing.org[/]  (adult + SafeSearch + YouTube Strict)\n\n"
         f"  [bold green]Option C — Rooted Android (tsu):[/]\n"
         f"    Run [bold]tsu -c './pyblocker-run.sh serve -p 53'[/] to bind standard port 53 directly.\n\n"
-        f"[bold yellow]Parental Tips (Keep Protection Active)[/bold yellow]\n"
+        f"[bold yellow]Parental Tips (Permanent 3-Layer Phone Lockdown)[/bold yellow]\n"
+        f"  • Enable cooling-off lockdown: [bold]./pyblocker-run.sh lockdown enable --delay 24h[/]\n"
         f"  • Install [bold]Termux:Boot[/] (F-Droid) & disable Android Battery Optimization for Termux.\n"
         f"  • Enable Android [bold]Always-on VPN[/] + [bold]Block connections without VPN[/] for your DNS app.\n"
+        f"  • Set Private DNS fallback to [bold]family-filter-dns.cleanbrowsing.org[/] & lock Settings with Family Link / PIN.\n"
         f"  • Change/reset password: [bold]./pyblocker-run.sh lock[/] or [bold]./pyblocker-run.sh lock --reset[/]"
     )
     console.print(Panel(guide_text, title="📱 TERMUX (ANDROID) SETUP GUIDE", border_style="cyan"))
@@ -512,7 +514,8 @@ def _service_unit() -> str:
         "[Unit]\n"
         "Description=PyBlocker Network DNS Firewall\n"
         "After=network-online.target\n"
-        "Wants=network-online.target\n\n"
+        "Wants=network-online.target\n"
+        "StartLimitIntervalSec=0\n\n"
         "[Service]\n"
         f"WorkingDirectory={project_dir}\n"
         f"Environment=PYBLOCKER_DATA={data_dir}\n"
@@ -540,7 +543,8 @@ def _update_service_unit() -> str:
         "[Unit]\n"
         "Description=PyBlocker Weekly Blocklist Update\n"
         "After=network-online.target\n"
-        "Wants=network-online.target\n\n"
+        "Wants=network-online.target\n"
+        "StartLimitIntervalSec=0\n\n"
         "[Service]\n"
         "Type=oneshot\n"
         f"WorkingDirectory={project_dir}\n"
@@ -779,27 +783,33 @@ def doctor():
     host = e.config.dns.listen.host
     test_host = host if host not in ("auto", "") else "0.0.0.0"
     daemon_running = False
+    daemon_listening = False
     if in_termux or (sys.platform == "linux" and not has_systemd()):
-        from .network.termux import is_daemon_running as _tdr
+        from .network.termux import _probe_dns_listening, is_daemon_running as _tdr
         daemon_running, _ = _tdr()
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind((test_host, port))
-        s.close()
-        checks.append((f"Port {port} ({test_host})", "available", True))
-    except OSError as ex:
-        resolved_note = ""
-        if port == 53 and sys.platform == "linux" and not in_termux:
-            try:
-                s_res = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                s_res.bind(("127.0.0.53", 53))
-                s_res.close()
-            except OSError:
-                resolved_note = " — systemd-resolved active on 127.0.0.53"
-        elif in_termux and daemon_running:
-            resolved_note = " — in use by running PyBlocker Termux daemon"
-        checks.append((f"Port {port} ({test_host})", f"unavailable ({ex}){resolved_note}", e.is_running() or daemon_running))
+        if daemon_running:
+            daemon_listening = _probe_dns_listening(port)
+    if daemon_listening:
+        checks.append((f"Port {port} ({test_host})", "ONLINE (PyBlocker daemon listening)", True))
+    else:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((test_host, port))
+            s.close()
+            checks.append((f"Port {port} ({test_host})", "available", True))
+        except OSError as ex:
+            resolved_note = ""
+            if port == 53 and sys.platform == "linux" and not in_termux:
+                try:
+                    s_res = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    s_res.bind(("127.0.0.53", 53))
+                    s_res.close()
+                except OSError:
+                    resolved_note = " — systemd-resolved active on 127.0.0.53"
+            elif in_termux and daemon_running:
+                resolved_note = " — in use by running PyBlocker Termux daemon"
+            checks.append((f"Port {port} ({test_host})", f"unavailable ({ex}){resolved_note}", e.is_running() or daemon_running))
 
     # Upstream check
     try:
@@ -814,10 +824,23 @@ def doctor():
     from .network.dns_config import is_host_protected, current_resolvers
     res = current_resolvers()
     prot = is_host_protected()
-    checks.append(("Host Resolver", f"{', '.join(res) if res else 'system default'} ({'routed to PyBlocker' if prot else 'direct / not routed'})", True))
+    if prot:
+        checks.append(("Host Resolver", f"{', '.join(res) if res else '127.0.0.1'} (routed to PyBlocker)", True))
+    else:
+        if in_termux:
+            detail = (
+                f"{', '.join(res) if res else 'Android default'} — NOT routed to PyBlocker yet! "
+                f"Point personalDNSfilter/Nebulo/RethinkDNS to 127.0.0.1:{port} OR set Android Private DNS to "
+                f"family-filter-dns.cleanbrowsing.org"
+            )
+        else:
+            detail = f"{', '.join(res) if res else 'system default'} (not routed — run: sudo ./pyblocker-run.sh protect-host)"
+        checks.append(("Host Resolver", detail, False))
 
     for name, detail, ok in checks:
-        console.print(f"[{'green' if ok else 'red'}]{'✓' if ok else '✗'}[/] "
+        sym = "✓" if ok else ("!" if name == "Host Resolver" else "✗")
+        col = "green" if ok else ("yellow" if name == "Host Resolver" else "red")
+        console.print(f"[{col}]{sym}[/] "
                       f"[bold]{name}:[/] {detail}")
 
 
@@ -840,7 +863,7 @@ def lock(
                 console.print("[yellow]Cancelled.[/]")
                 raise typer.Exit(0)
     elif is_locked(e):
-        require_unlock(e, "change lock password")
+        require_unlock(e, "change lock password", enforce_delay=False)
 
     pw = password if password is not None else prompt_new_password(show=show)
     try:
@@ -949,7 +972,10 @@ def family_enable(
                 set_password(e, pw)
                 console.print("[green]✓ Family Shield password saved. Protection is now locked.[/]")
         else:
-            console.print("[dim]Admin password lock is already active (change with: ./pyblocker-run.sh lock)[/]")
+            console.print(
+                "[green]✓ Existing admin password lock preserved[/] "
+                "[dim](saved in blocklist.db — change/reset anytime with: ./pyblocker-run.sh lock --reset)[/]"
+            )
 
     for name, n in counts.items():
         console.print(f"  [dim]{name}: +{n:,} newly imported[/]")
@@ -1026,12 +1052,22 @@ def family_status():
         )
     console.print(tbl)
     fam = e.config.family
+    from .core.lock import format_remaining, get_unlock_delay, unlock_request_status
+    delay_s = get_unlock_delay(e)
+    req_st = unlock_request_status(e)
+    delay_str = (
+        f"[green]{format_remaining(delay_s)} cooling-off[/]"
+        + (f" ([yellow]unlock pending: {format_remaining(float(req_st['remaining_seconds']))} left[/])"
+           if req_st["requested_at"] is not None else "")
+        if delay_s > 0 else "[dim]none (password only)[/]"
+    )
     doh_str = (
         f"[green]{e.config.doh.mode.upper()}[/]"
         if e.config.doh.enabled else "[dim]OFF[/]"
     )
     console.print(
         f"Strict Parental    : {'[green]ON (LOCKED)[/]' if fam.strict_parental else '[dim]OFF[/]'}\n"
+        f"Permanent Lockdown : {'[green]ACTIVE[/]' if (fam.permanent_lock or delay_s > 0) else '[dim]standard[/]'}  [dim](delay: [/]{delay_str}[dim])[/]\n"
         f"Permanent SafeSrch : {'[green]ON[/] (Google, Bing, DDG, Brave, Ecosia, Qwant, Pixabay, Yandex)' if fam.safesearch else '[dim]OFF[/]'}\n"
         f"YouTube Restricted : [cyan]{fam.youtube_restricted.upper()}[/]\n"
         f"Keyword Filter     : {'[green]ON[/]' if fam.keyword_filter else '[dim]OFF[/]'}\n"
@@ -1064,11 +1100,22 @@ def browser_policy_cmd(
         "--allow-incognito/--block-incognito",
         help="Allow Incognito/Private mode while keeping DoH disabled & SafeSearch enforced (default: block)",
     ),
+    lock_extensions: bool = typer.Option(
+        False,
+        "--lock-extensions/--no-lock-extensions",
+        help="Also block chrome://extensions, brave://extensions, edge://extensions & about:addons",
+    ),
+    force_xpi: Optional[str] = typer.Option(
+        None,
+        "--force-xpi",
+        help="Optional file:/// or https:// URL to a signed .xpi to force-install in Firefox/LibreWolf",
+    ),
 ):
     """Manage OS-level browser policies for ALL desktop browsers (Chrome, Brave, Edge, Opera, Vivaldi, Firefox, LibreWolf...)."""
     from .core.constants import is_termux
     from .core.lock import require_unlock
     from .network import browser_policy
+    from .network.lockdown import set_immutable
 
     if is_termux():
         console.print(
@@ -1088,19 +1135,211 @@ def browser_policy_cmd(
         return
     if act == "apply":
         _require_admin("browser-policy apply")
-        paths = browser_policy.apply(allow_incognito=allow_incognito)
+        set_immutable(browser_policy.policy_file_paths(), False)
+        paths = browser_policy.apply(
+            allow_incognito=allow_incognito,
+            lock_extensions=lock_extensions,
+            force_xpi_url=force_xpi,
+        )
         inc_note = "Incognito allowed (DoH off + SafeSearch enforced)" if allow_incognito else "Incognito/Private & Guest mode locked"
-        console.print(f"[green]✓ Applied universal browser policies ({len(paths)} file(s) — {inc_note}):[/]")
+        ext_note = " + Extensions page locked" if lock_extensions else ""
+        console.print(f"[green]✓ Applied universal browser policies ({len(paths)} file(s) — {inc_note}{ext_note}):[/]")
         for p in paths:
             console.print(f"  [dim]{p}[/]")
         return
     if act == "remove":
         require_unlock(get_engine(), "remove browser policy", password=password)
         _require_admin("browser-policy remove")
+        set_immutable(browser_policy.policy_file_paths(), False)
         paths = browser_policy.remove()
         console.print(f"[green]✓ Removed browser policies ({len(paths)} file(s)).[/]")
         return
     raise typer.BadParameter("action must be one of: apply, remove, status")
+
+
+@app.command("lockdown")
+def lockdown_cmd(
+    action: str = typer.Argument(..., help="enable | disable | status | cancel"),
+    delay: str = typer.Option("24h", "--delay", help="Cooling-off wait before unlocking/disabling (e.g. 24h, 72h, 7d, 0)"),
+    lock_extensions: bool = typer.Option(True, "--lock-extensions/--no-lock-extensions", help="Block browser extension pages (chrome://extensions, about:addons)"),
+    firewall: bool = typer.Option(True, "--firewall/--no-firewall", help="Enable fail-closed outbound DNS/DoT/DoH host firewall (desktop root)"),
+    immutable: bool = typer.Option(True, "--immutable/--no-immutable", help="Mark policy, service & config files immutable via chattr +i (Linux root)"),
+    password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked (for disable)"),
+):
+    """Enable/manage Permanent Tamper-Resistant Lockdown (cooling-off delay, fail-closed firewall, immutable policies)."""
+    from .core.config import save_config
+    from .core.constants import is_termux
+    from .core.lock import (
+        cancel_unlock_request,
+        format_remaining,
+        get_unlock_delay,
+        is_locked,
+        prompt_new_password,
+        require_unlock,
+        set_password,
+        set_unlock_delay,
+        unlock_request_status,
+    )
+    from .network import browser_policy
+    from .network.firewall import is_admin
+    from .network.lockdown import (
+        disable_fail_closed_firewall,
+        enable_fail_closed_firewall,
+        lockdown_target_files,
+        set_immutable,
+    )
+
+    e = get_engine()
+    act = action.strip().lower()
+    project_dir = Path(__file__).resolve().parents[1]
+
+    if act == "status":
+        delay_s = get_unlock_delay(e)
+        st = unlock_request_status(e)
+        console.print(Panel(
+            f"Permanent Lockdown : {'[bold green]ACTIVE[/]' if (e.config.family.permanent_lock or delay_s > 0) else '[dim]OFF[/]'}\n"
+            f"Admin Password     : {'[green]LOCKED[/]' if is_locked(e) else '[yellow]UNLOCKED[/]'}\n"
+            f"Cooling-Off Delay  : {format_remaining(delay_s) if delay_s > 0 else 'none (password only)'}\n"
+            f"Unlock Request     : "
+            + (
+                f"[yellow]PENDING — {format_remaining(float(st['remaining_seconds']))} left[/]"
+                if st["requested_at"] is not None and not st["ready"]
+                else ("[green]READY TO UNLOCK[/]" if st["requested_at"] is not None else "[dim]none[/]")
+            ) + "\n"
+            f"Permanent SafeSrch : {'[green]ON[/]' if e.config.family.safesearch else '[red]OFF[/]'}\n"
+            f"Strict Parental    : {'[green]ON[/]' if e.config.family.strict_parental else '[dim]OFF[/]'}",
+            title="🔒 PERMANENT LOCKDOWN STATUS",
+            border_style="cyan",
+        ))
+        return
+
+    if act == "cancel":
+        if cancel_unlock_request(e):
+            console.print("[green]✓ Pending unlock countdown cancelled. Protection remains permanently locked.[/]")
+        else:
+            console.print("[dim]No pending unlock request was active.[/]")
+        return
+
+    if act == "enable":
+        delay_clean = delay.strip().lower()
+        if delay_clean in ("0", "0s", "0m", "0h", "0d", "none", "off"):
+            delay_secs = 0
+        else:
+            try:
+                delay_secs = int(parse_duration(delay_clean).total_seconds())
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc))
+
+        if not is_locked(e) and sys.stdin.isatty():
+            if typer.confirm("Set a parent/partner Family Shield admin password now?", default=True):
+                pw = prompt_new_password()
+                set_password(e, pw)
+                console.print("[green]✓ Admin password lock saved.[/]")
+
+        # Release immutability briefly so we can save config cleanly
+        if not is_termux() and is_admin():
+            set_immutable(lockdown_target_files(project_dir), False)
+
+        cfg = e.config.model_copy(deep=True)
+        cfg.family.safesearch = True
+        cfg.family.keyword_filter = True
+        cfg.family.strict_parental = True
+        cfg.family.block_bypass_proxies = True
+        cfg.family.youtube_restricted = "strict"
+        cfg.family.permanent_lock = True
+        cfg.family.unlock_delay_hours = int(delay_secs // 3600)
+        cfg.doh.enabled = True
+        cfg.doh.mode = "block"
+        cfg.dot.enabled = True
+        cfg.dot.block_port = True
+        e.update_config(cfg)
+        save_config(cfg, _state["config"])
+
+        set_unlock_delay(e, delay_secs)
+        cancel_unlock_request(e)
+        console.print(
+            f"[green]✓ Permanent Lockdown enabled[/] "
+            f"(Permanent SafeSearch + Strict Parental + cooling-off delay: "
+            f"{format_remaining(delay_secs) if delay_secs > 0 else 'password-only'})."
+        )
+
+        if is_termux():
+            console.print(
+                "[cyan]ℹ On Android, pair this with Always-on VPN (127.0.0.1:5353) + "
+                "Android Private DNS (family-filter-dns.cleanbrowsing.org) + Family Link / Settings PIN.[/]"
+            )
+            return
+
+        if is_admin():
+            paths = browser_policy.apply(allow_incognito=False, lock_extensions=lock_extensions)
+            console.print(
+                f"[green]✓ Browser policies locked across all desktop browsers ({len(paths)} file(s)"
+                + (", extensions UI locked" if lock_extensions else "") + ")[/]"
+            )
+            if firewall:
+                ok_fw, lines = enable_fail_closed_firewall(cfg)
+                if ok_fw:
+                    console.print("[green]✓ Fail-closed outbound DNS/DoT/DoH firewall active[/]")
+                else:
+                    console.print(f"[yellow]! Fail-closed firewall partial/skipped:[/] {lines[-1] if lines else 'check iptables'}")
+            if immutable:
+                res_imm = set_immutable(lockdown_target_files(project_dir), True)
+                ok_count = sum(1 for _, ok, _ in res_imm if ok)
+                if ok_count:
+                    console.print(f"[green]✓ Marked {ok_count} policy/service/config file(s) immutable (chattr +i)[/]")
+        else:
+            console.print(
+                "[yellow]! Run with sudo (sudo ./pyblocker-run.sh lockdown enable) to also apply "
+                "OS browser extension lock, fail-closed firewall, and immutable file flags.[/]"
+            )
+        return
+
+    if act == "disable":
+        require_unlock(e, "disable permanent lockdown", password=password)
+        if not is_termux() and is_admin():
+            set_immutable(lockdown_target_files(project_dir), False)
+            disable_fail_closed_firewall(e.config)
+            browser_policy.apply(allow_incognito=False, lock_extensions=False)
+        set_unlock_delay(e, 0)
+        cfg = e.config.model_copy(deep=True)
+        cfg.family.permanent_lock = False
+        cfg.family.unlock_delay_hours = 0
+        e.update_config(cfg)
+        save_config(cfg, _state["config"])
+        console.print("[green]✓ Permanent Lockdown disabled (standard Family Shield remains active).[/]")
+        return
+
+    raise typer.BadParameter("action must be one of: enable, disable, status, cancel")
+
+
+@app.command("extension-pack")
+def extension_pack(
+    out: Optional[Path] = typer.Option(None, "--out", help="Destination directory for .zip and .xpi archives (default: pyblocker/dist)"),
+):
+    """Package the browser extension into distributable .zip and Firefox .xpi archives."""
+    from .extension.builder import DEFAULT_EXTENSION_DIR, build_extension, pack_extension
+
+    if not (DEFAULT_EXTENSION_DIR / "rules" / "safesearch.json").is_file():
+        build_extension(get_engine())
+    res = pack_extension(ext_dir=DEFAULT_EXTENSION_DIR, dest_dir=out)
+    console.print(f"[green]✓ Extension packaged ({res['files']} files):[/]")
+    console.print(f"  Chromium/Archive : [bold]{res['zip']}[/]")
+    console.print(f"  Firefox (.xpi)   : [bold]{res['xpi']}[/]")
+    from .core.constants import is_termux
+    if is_termux():
+        import shutil
+        dl_dir = Path("/sdcard/Download")
+        if dl_dir.is_dir():
+            try:
+                dst = dl_dir / "pyblocker-family-shield.zip"
+                shutil.copy2(res["zip"], dst)
+                console.print(f"  [green]✓ Copied to Android Downloads:[/] [bold]{dst}[/] (load in Kiwi / Mises Browser)")
+            except OSError:
+                pass
+    console.print(
+        "[dim]Tip: After loading the extension in Chrome/Brave/Edge, lock it permanently with:\n"
+        "  sudo ./pyblocker-run.sh lockdown enable --delay 24h[/]"
+    )
 
 
 @app.command()

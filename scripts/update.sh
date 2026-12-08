@@ -64,6 +64,9 @@ install_py_deps() {
 # 1. Pull latest code cleanly without clobbering user config.yaml
 if [ "$NO_GIT" -eq 0 ] && [ -d ".git" ] && command -v git >/dev/null 2>&1; then
   say "Pulling latest PyBlocker updates from Git..."
+  if [ "$(id -u)" -eq 0 ] && command -v chattr >/dev/null 2>&1 && [ -f "config/config.yaml" ]; then
+    chattr -i "config/config.yaml" 2>/dev/null || true
+  fi
   cfg_backup=""
   if [ -f "config/config.yaml" ]; then
     cfg_backup="$(mktemp)"

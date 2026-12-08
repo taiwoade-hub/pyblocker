@@ -75,6 +75,26 @@ Want to allow Incognito while still enforcing DoH-off, SafeSearch, and DNS filte
 sudo ./pyblocker-run.sh browser-policy apply --allow-incognito
 ```
 
+### Permanent Tamper-Resistant Lockdown (Cooling-Off Delay + Fail-Closed Firewall + Immutable Policies)
+
+Once you have loaded the browser extension, lock everything down permanently:
+
+```bash
+# Desktop Linux (locks browser extension pages, adds fail-closed DNS/DoT/DoH firewall,
+# marks policies/service/config immutable with chattr +i, and adds a 24h cooling-off wait):
+sudo ./pyblocker-run.sh lockdown enable --delay 24h
+
+# Android / Termux (enables cooling-off delay + strict permanent SafeSearch & bypass lock):
+./pyblocker-run.sh lockdown enable --delay 24h
+
+# Check lockdown status or cancel a pending unlock countdown:
+./pyblocker-run.sh lockdown status
+./pyblocker-run.sh lockdown cancel
+
+# Package the extension as .zip and Firefox .xpi:
+./pyblocker-run.sh extension-pack
+```
+
 Check or remove policies anytime:
 
 ```bash

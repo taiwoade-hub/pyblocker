@@ -149,6 +149,8 @@ class FamilyConfig(_ConfigModel):
     strict_parental: bool = False
     block_bypass_proxies: bool = False
     youtube_restricted: str = "strict"
+    permanent_lock: bool = False
+    unlock_delay_hours: int = 0
     allowlist: List[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -162,6 +164,8 @@ class FamilyConfig(_ConfigModel):
             ("strict", "moderate", "off"),
         )
         self.youtube_restricted = str(self.youtube_restricted)
+        self.permanent_lock = bool(self.permanent_lock)
+        self.unlock_delay_hours = max(0, int(self.unlock_delay_hours))
         self.allowlist = [str(d) for d in (self.allowlist or [])]
 
 

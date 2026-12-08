@@ -22,6 +22,11 @@
         "path": "rules/keywords.json"
       },
       {
+        "id": "search_keywords",
+        "enabled": true,
+        "path": "rules/search_keywords.json"
+      },
+      {
         "id": "adult_1",
         "enabled": true,
         "path": "rules/adult_1.json"
@@ -68,6 +73,9 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "PyBlocker Family Shield"
+  },
+  "background": {
+    "service_worker": "background.js"
   },
   "incognito": "spanning",
   "icons": {
