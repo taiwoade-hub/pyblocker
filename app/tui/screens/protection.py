@@ -77,6 +77,10 @@ class ProtectionScreen(Screen):
                                  ("Cancel", None)])
         if not what:
             return
+        if what == "remove":
+            from ...core.lock import require_tui_unlock
+            if not require_tui_unlock(self.engine, self.console, "remove firewall enforcement"):
+                return
         try:
             result = (apply_network_enforcement(self.engine) if what == "apply"
                       else remove_network_enforcement(self.engine))

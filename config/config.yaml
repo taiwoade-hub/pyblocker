@@ -34,4 +34,7 @@ security:
 family:
   keyword_filter: true
   safesearch: true
+  strict_parental: true
+  block_bypass_proxies: true
+  youtube_restricted: strict
   allowlist: []

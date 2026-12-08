@@ -11,28 +11,40 @@ class UDPHandler(socketserver.BaseRequestHandler):
         resp = self.server.engine.process_packet(data, self.client_address[0],
                                                   tcp=False)
         if resp:
-            sock.sendto(resp, self.client_address)
+            try:
+                sock.sendto(resp, self.client_address)
+            except OSError:
+                pass
 
 
 class TCPHandler(socketserver.BaseRequestHandler):
     def handle(self):
-        while True:
-            hdr = self._recv_exact(2)
-            if hdr is None:
-                return
-            n = int.from_bytes(hdr, "big")
-            data = self._recv_exact(n)
-            if data is None:
-                return
-            resp = self.server.engine.process_packet(data, self.client_address[0],
-                                                      tcp=True)
-            if resp:
-                self.request.sendall(len(resp).to_bytes(2, "big") + resp)
+        try:
+            self.request.settimeout(5.0)
+            while True:
+                hdr = self._recv_exact(2)
+                if hdr is None:
+                    return
+                n = int.from_bytes(hdr, "big")
+                if n <= 0 or n > 65535:
+                    return
+                data = self._recv_exact(n)
+                if data is None:
+                    return
+                resp = self.server.engine.process_packet(data, self.client_address[0],
+                                                          tcp=True)
+                if resp:
+                    self.request.sendall(len(resp).to_bytes(2, "big") + resp)
+        except OSError:
+            return
 
     def _recv_exact(self, n: int):
         buf = b""
         while len(buf) < n:
-            chunk = self.request.recv(n - len(buf))
+            try:
+                chunk = self.request.recv(n - len(buf))
+            except OSError:
+                return None
             if not chunk:
                 return None
             buf += chunk

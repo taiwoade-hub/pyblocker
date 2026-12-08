@@ -52,7 +52,7 @@ class UpstreamResolver:
                 s.settimeout(self.timeout)
                 s.sendto(data, (host, port))
                 resp, _ = s.recvfrom(65535)
-            if force_tcp or (len(resp) >= 3 and resp[2] & 0x40):  # TC bit set
+            if force_tcp or (len(resp) >= 3 and resp[2] & 0x02):  # TC bit set (bit 1)
                 return self._tcp_query(host, port, data)
             return resp
         if kind == "tcp":

@@ -59,6 +59,9 @@ class ClientsScreen(Screen):
                 if d is not None:
                     self.engine.set_client_description(c["id"], d)
             elif action == "forget":
+                from ...core.lock import require_tui_unlock
+                if not require_tui_unlock(self.engine, self.console, "forget client"):
+                    continue
                 sure = select("Command:", [("Confirm forget", True),
                                            ("Cancel", False)])
                 if sure:

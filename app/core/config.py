@@ -146,11 +146,22 @@ class SecurityConfig(_ConfigModel):
 class FamilyConfig(_ConfigModel):
     keyword_filter: bool = False
     safesearch: bool = False
+    strict_parental: bool = False
+    block_bypass_proxies: bool = False
+    youtube_restricted: str = "strict"
     allowlist: List[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.keyword_filter = bool(self.keyword_filter)
         self.safesearch = bool(self.safesearch)
+        self.strict_parental = bool(self.strict_parental)
+        self.block_bypass_proxies = bool(self.block_bypass_proxies)
+        _validate_literal(
+            "family.youtube_restricted",
+            str(self.youtube_restricted),
+            ("strict", "moderate", "off"),
+        )
+        self.youtube_restricted = str(self.youtube_restricted)
         self.allowlist = [str(d) for d in (self.allowlist or [])]
 
 

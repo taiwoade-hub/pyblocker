@@ -3,11 +3,11 @@
 PyBlocker is a TUI-first DNS firewall and content filter. Blocking a parent domain (`example.com`) blocks its entire subdomain tree (`www.example.com`, `api.example.com`, `cdn.example.com`) while keeping unrelated domains safe.
 
 With **Family Shield**, PyBlocker layers five defenses together:
-1. **DNS Blocklists (~1.19M+ domains)** — blocks adult websites, NSFW hosts, and adult/popunder ad networks.
-2. **Hostname Keyword Filter** — catches newly registered adult/porn/cam/hookup domains without breaking search queries, GitHub, or book sites.
-3. **Enforced SafeSearch** — rewrites Google, Bing, DuckDuckGo, and YouTube DNS responses to SafeSearch / Restricted Mode endpoints.
-4. **OS Browser Policies & Admin Lock** — disables Incognito/Private mode, Guest mode, and browser DoH bypasses, and locks PyBlocker behind a PBKDF2-protected admin password.
-5. **Manifest V3 Browser Extension (`PyBlocker Family Shield`)** — adds in-browser blocking, SafeSearch query enforcement, and a friendly blocked page (100% free via **Load unpacked** — no store fee required).
+1. **DNS Blocklists (~1.2M+ domains)** — blocks adult websites, NSFW hosts, adult/popunder ad networks, and open web-proxy bypasses.
+2. **Hostname Keyword & Anti-Bypass Filter** — catches newly registered adult/porn/cam/hookup domains, open web proxies, DoH endpoints, and browser bypass canaries (`use-application-dns.net`, `mask.icloud.com`, `_dns.resolver.arpa`).
+3. **Permanent SafeSearch & Strict Parental Controls** — rewrites Google (all ~190 ccTLDs), Bing, DuckDuckGo, Brave Search, Ecosia, Qwant, Pixabay, Yandex, and YouTube Strict Restricted Mode at DNS + blocks `HTTPS`/`SVCB` bypass hints (`NODATA`).
+4. **Universal OS Browser Policies & Admin Lock** — supports **all major desktop browsers** (Chrome, Chromium, Brave, Edge, Opera, Vivaldi, Thorium, Yandex, Firefox, LibreWolf, Waterfox, Floorp, Zen), locks down DoH, Tor, built-in VPNs, Guest mode, and Incognito/Private mode (or allows Incognito with filtering via `--allow-incognito`), and locks PyBlocker behind a PBKDF2-protected admin password.
+5. **Manifest V3 Browser Extension (`PyBlocker Family Shield`)** — adds in-browser blocking, permanent SafeSearch across all major engines, Incognito status & 1-click enable helper, and a friendly blocked page (100% free via **Load unpacked** — no store fee required).
 
 ---
 
@@ -62,11 +62,18 @@ sudo ./pyblocker-run.sh lock --reset   # on PC (requires sudo/admin so kids cann
 sudo ./pyblocker-run.sh browser-policy apply
 ```
 
-This configures managed policies for **Google Chrome**, **Chromium**, **Brave**, **Microsoft Edge**, and **Firefox**:
-- Disables **DNS-over-HTTPS (DoH)** bypasses
-- Disables **Incognito / Private Browsing** and **Guest** modes
-- Enforces **Google SafeSearch**, **Bing SafeSearch**, and **YouTube Restricted Mode**
+This configures managed policies for **Google Chrome**, **Chromium**, **Brave**, **Microsoft Edge**, **Opera**, **Vivaldi**, **Firefox**, **LibreWolf**, and other installed Chromium/Gecko browsers:
+- Disables **DNS-over-HTTPS (DoH)** and forces OS DNS (`BuiltInDnsClientEnabled: false`, Firefox `network.trr.mode: 5`)
+- Disables **Incognito / InPrivate / Private Browsing**, **Guest** mode, **New Profile creation**, **Brave Tor**, **Brave VPN**, and **Edge Secure Network**
+- Enforces **Google SafeSearch**, **Bing SafeSearch**, and **YouTube Strict Restricted Mode**
+- Enables the Family Shield extension in Firefox Private Browsing automatically (`private_browsing: true`)
 - Leaves **Developer mode** available so you can load the local extension
+
+Want to allow Incognito while still enforcing DoH-off, SafeSearch, and DNS filtering inside Incognito?
+
+```bash
+sudo ./pyblocker-run.sh browser-policy apply --allow-incognito
+```
 
 Check or remove policies anytime:
 
@@ -116,16 +123,27 @@ You do **not** need a Chrome Web Store developer account to use the extension on
 
 See [extension/README.md](extension/README.md) for more details.
 
-### 6. Run Directly on Android with Termux (No Root Needed)
+### 6. Run Directly on Android with Termux or Termux proot-distro Ubuntu (No Root Needed)
 
-PyBlocker uses 100% pure-Python dependencies (no Rust/`pydantic-core` build required), so it installs cleanly inside **Termux** on Android.
+PyBlocker uses 100% pure-Python dependencies (no Rust/`pydantic-core` build required), so it installs cleanly inside both **native Termux** and **Termux `proot-distro` Ubuntu** on Android (automatically detecting Android's non-root kernel and binding port `5353` even under proot's fake-root `uid=0`).
 
 ```bash
-# In Termux:
+# Native Termux:
 pkg update -y && pkg install -y git python
 git clone https://github.com/taiwoade-hub/pyblocker.git
 cd pyblocker
 bash scripts/install_termux.sh
+
+# Or inside Termux proot-distro Ubuntu (both install_termux.sh and install_linux.sh work!):
+bash scripts/install_linux.sh
+```
+
+### Easy One-Command Update (PC, Termux & proot Ubuntu)
+
+Pull the latest fixes, preserve `config/config.yaml`, refresh dependencies, update blocklists, rebuild extension rules, and restart the background firewall in one command:
+
+```bash
+./pyblocker-run.sh update
 ```
 
 The Termux installer automatically:

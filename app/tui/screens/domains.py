@@ -39,6 +39,9 @@ class DomainsScreen(Screen):
                 search = ask("Search (empty = all):") or None
 
     def _pause(self, rows):
+        from ...core.lock import require_tui_unlock
+        if not require_tui_unlock(self.engine, self.console, "pause/resume rule"):
+            return
         if not rows:
             return
         choices = [(f"{r['domain']} [{r['state']}]", r) for r in rows]

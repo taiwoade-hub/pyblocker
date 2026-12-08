@@ -18,16 +18,21 @@ class DashboardScreen(Screen):
     def run(self):
         while True:
             self.console.clear()
-            self.console.print(render_header("Dashboard"))
+            self.console.print(render_header("Dashboard", width=self.console.width))
             self.console.print(render_firewall_banner(self.engine))
-            self.console.print(Columns([render_status_panel(self.engine),
-                                         render_stats_panel(self.engine)],
-                                        expand=True))
-            self.console.print()
-            self.console.print(Columns([
-                top_blocked_table(self.engine.top_blocked(8)),
-                logs_table(self.engine.recent_logs(8)),
-            ], expand=True))
+            status_p = render_status_panel(self.engine)
+            stats_p = render_stats_panel(self.engine)
+            top_t = top_blocked_table(self.engine.top_blocked(8))
+            logs_t = logs_table(self.engine.recent_logs(8))
+            if self.console.width >= 90:
+                self.console.print(Columns([status_p, stats_p], expand=True))
+                self.console.print()
+                self.console.print(Columns([top_t, logs_t], expand=True))
+            else:
+                self.console.print(status_p)
+                self.console.print(stats_p)
+                self.console.print(top_t)
+                self.console.print(logs_t)
             self.console.print(render_footer([("R", "refresh"),
                                                ("S", "start/stop server"),
                                                ("B", "back")]))
@@ -48,10 +53,10 @@ class DashboardScreen(Screen):
                             self.engine.stop_server()
                     else:
                         from ...core.constants import is_termux
-                        from ...network.firewall import is_admin
+                        from ...network.firewall import can_bind_privileged_port
                         from ...network.termux import default_termux_port
                         port = self.engine.config.dns.listen.port
-                        if is_termux() and not is_admin() and port < 1024:
+                        if is_termux() and not can_bind_privileged_port(port) and port < 1024:
                             port = default_termux_port()
                         self.engine.start_server(port=port)
                 except Exception as e:

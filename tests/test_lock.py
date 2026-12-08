@@ -114,6 +114,20 @@ def test_lock_reset_and_interactive_prompts(tmp_path, monkeypatch):
         with patch("app.tui.widgets.dialogs.ask_password", return_value="wrong"), \
              patch("builtins.input", return_value=""):
             assert require_tui_unlock(eng, _DummyConsole(), "delete rule") is False
+
+        # DomainsScreen._pause must also enforce admin lock
+        from app.tui.screens.domains import DomainsScreen
+
+        class _DummyApp:
+            engine = eng
+            console = _DummyConsole()
+
+        rid = eng.add_block("locked-pause-test.com", RuleType.FOREVER)
+        rows = eng.list_rules("locked-pause-test.com")
+        with patch("app.tui.widgets.dialogs.ask_password", return_value="wrong"), \
+             patch("builtins.input", return_value=""):
+            DomainsScreen(_DummyApp())._pause(rows)
+        assert eng.list_rules("locked-pause-test.com")[0]["paused"] is False
     finally:
         main_mod._state["engine"] = None
         eng.shutdown()

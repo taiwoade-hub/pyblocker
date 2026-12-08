@@ -51,18 +51,19 @@ def cli(ctx: typer.Context,
 @app.command()
 def status():
     """Show firewall / engine status."""
-    from .core.constants import is_termux
+    from .core.constants import has_systemd, is_termux
     e = get_engine()
     from .tui.widgets.status import render_firewall_banner, render_status_panel
     console.print(render_firewall_banner(e))
     console.print(render_status_panel(e))
-    if is_termux():
+    if is_termux() or (sys.platform == "linux" and not has_systemd()):
         from .network.termux import is_daemon_running, log_file
         running, pid = is_daemon_running()
+        label = "Termux" if is_termux() else "Background"
         if running:
-            console.print(f"[green]✓ Termux background daemon:[/] RUNNING (PID {pid}, log: {log_file()})")
+            console.print(f"[green]✓ {label} daemon:[/] RUNNING (PID {pid}, log: {log_file()})")
         else:
-            console.print("[yellow]○ Termux background daemon:[/] STOPPED (start with: ./pyblocker-run.sh start)")
+            console.print(f"[yellow]○ {label} daemon:[/] STOPPED (start with: ./pyblocker-run.sh start)")
 
 
 @app.command("list")
@@ -214,7 +215,11 @@ def test(domain: str = typer.Argument(..., help="Domain name or URL to test"),
         if decision.doh_flagged:
             lines.append("DoH Notice   : [yellow]Domain is a known DoH provider (monitoring mode)[/]")
         from .dns.safesearch import safesearch_target
-        ss_target = safesearch_target(norm) if e.config.family.safesearch else None
+        ss_target = (
+            safesearch_target(norm, youtube_mode=e.config.family.youtube_restricted)
+            if e.config.family.safesearch
+            else None
+        )
         if ss_target:
             lines.append(f"SafeSearch   : [cyan]CNAME → {ss_target}[/]")
 
@@ -239,11 +244,11 @@ def test(domain: str = typer.Argument(..., help="Domain name or URL to test"),
 
     # Also test live server if running
     from .core.constants import is_termux
-    from .network.firewall import is_admin
+    from .network.firewall import can_bind_privileged_port
     from .network.termux import default_termux_port
     bound_host = e.config.dns.listen.host
     bound_port = e.config.dns.listen.port
-    if is_termux() and not is_admin() and bound_port < 1024:
+    if is_termux() and not can_bind_privileged_port(bound_port) and bound_port < 1024:
         bound_port = default_termux_port()
     probe_host = "127.0.0.1" if bound_host in ("0.0.0.0", "") else bound_host
     try:
@@ -275,8 +280,8 @@ def serve(
     protect_host: bool = typer.Option(False, "--protect-host", help="Automatically route this PC's local DNS through PyBlocker while running"),
 ):
     """Run the DNS server in the foreground (port 53 needs root; Termux auto-uses 5353)."""
-    from .core.constants import is_termux
-    from .network.firewall import is_admin
+    from .core.constants import is_termux, is_termux_proot
+    from .network.firewall import can_bind_privileged_port, is_admin
     from .network.termux import acquire_wake_lock, default_termux_port, release_wake_lock
 
     e = get_engine()
@@ -284,18 +289,20 @@ def serve(
     target_port = int(port if port is not None else e.config.dns.listen.port)
     in_termux = is_termux()
     effective_protect = protect_host
+    real_priv = can_bind_privileged_port(target_port)
 
-    if in_termux and not is_admin() and port is None and target_port < 1024:
+    if in_termux and not real_priv and port is None and target_port < 1024:
         target_port = default_termux_port()
+        env_label = "Termux proot (Android)" if is_termux_proot() else "Termux (non-root)"
         console.print(
-            f"[cyan]ℹ Termux (non-root) detected: listening on unprivileged port {target_port}[/]"
+            f"[cyan]ℹ {env_label} detected: listening on unprivileged port {target_port}[/]"
         )
 
     if protect_host:
-        if in_termux and not is_admin():
+        if in_termux and not real_priv:
             effective_protect = False
             console.print(
-                "[yellow]! Termux (non-root) cannot edit Android system DNS directly. "
+                "[yellow]! Android/Termux cannot edit Android system DNS without real root. "
                 "Run './pyblocker-run.sh termux-guide' for phone routing steps.[/]"
             )
         elif not is_admin():
@@ -402,34 +409,39 @@ def phone_guide():
 @app.command("termux-guide")
 def termux_guide():
     """Show step-by-step instructions to run and route Android traffic through Termux PyBlocker."""
+    from .core.constants import is_termux_proot
     from .network.interfaces import primary_ip
     from .network.termux import default_termux_port
 
     pip = primary_ip() or "127.0.0.1"
     port = default_termux_port()
+    env_note = "Termux proot-distro (Ubuntu/Linux on Android)" if is_termux_proot() else "Termux (Android)"
     guide_text = (
-        f"[bold cyan]RUNNING PYBLOCKER ON ANDROID (TERMUX)[/bold cyan]\n\n"
-        f"Termux DNS Server : [bold green]127.0.0.1:{port}[/] [dim](LAN IP: {pip}:{port})[/]\n\n"
-        f"[bold yellow]Step 1: Start PyBlocker in the background on Termux[/bold yellow]\n"
-        f"  [bold]./pyblocker-run.sh family-enable[/]   # downloads ~1.19M adult/ad domains + sets password\n"
-        f"  [bold]./pyblocker-run.sh install[/]         # starts background server + Termux:Boot auto-start\n\n"
-        f"[bold yellow]Step 2: Route Your Phone's Traffic (Pick Option A or B)[/bold yellow]\n"
-        f"  [bold green]Option A — Full PyBlocker Filtering on Your Phone (No Root Needed):[/]\n"
-        f"    1. Install a free local-VPN DNS app that supports custom ports:\n"
-        f"       • [bold]personalDNSfilter[/] (F-Droid / Play Store) or [bold]Nebulo[/] / [bold]RethinkDNS[/]\n"
-        f"    2. Set its upstream DNS server to: [bold green]127.0.0.1:{port}[/]\n"
-        f"    3. Turn the local VPN ON — all apps & browsers (Wi-Fi + Mobile Data) now\n"
-        f"       filter through your Termux PyBlocker rules, blocklists & SafeSearch!\n"
-        f"    4. In mobile Chrome/Brave: Settings → Privacy & security → [bold]Use secure DNS → OFF[/].\n\n"
+        f"[bold cyan]RUNNING PYBLOCKER ON ANDROID ({env_note.upper()})[/bold cyan]\n\n"
+        f"Local DNS Server  : [bold green]127.0.0.1:{port}[/] [dim](LAN IP: {pip}:{port})[/]\n"
+        f"Covers ALL Apps   : Chrome · Brave · Firefox · Edge · Opera · Samsung Internet · Incognito\n\n"
+        f"[bold yellow]Step 1: Enable & Start PyBlocker on Your Phone[/bold yellow]\n"
+        f"  [bold]./pyblocker-run.sh family-enable[/]   # adult/ad/proxy lists, Permanent SafeSearch & lock\n"
+        f"  [bold]./pyblocker-run.sh install[/]         # background DNS on port {port} + Termux:Boot\n"
+        f"  [bold]./pyblocker-run.sh update[/]          # easy 1-command code + blocklist update anytime\n\n"
+        f"[bold yellow]Step 2: Route ALL Phone Browsers (Normal + Incognito) — Pick A or B[/bold yellow]\n"
+        f"  [bold green]Option A — Full PyBlocker Filtering (No Root, Works in Every Browser & Incognito):[/]\n"
+        f"    1. Install a free local-VPN DNS app supporting custom ports:\n"
+        f"       • [bold]personalDNSfilter[/] (F-Droid / Play Store), [bold]Nebulo[/], or [bold]RethinkDNS[/]\n"
+        f"    2. Set upstream DNS to: [bold green]127.0.0.1:{port}[/]\n"
+        f"    3. Turn the local VPN ON — every browser, app, and Incognito tab now obeys\n"
+        f"       PyBlocker blocklists, Permanent SafeSearch, and YouTube Restricted Mode!\n"
+        f"    4. Disable browser 'Use secure DNS' (DoH) in Chrome / Brave / Edge / Firefox settings.\n\n"
         f"  [bold green]Option B — Built-in Android Private DNS (Zero Extra Apps, Always-On):[/]\n"
         f"    Settings → Network & internet → [bold]Private DNS[/] → Private DNS provider hostname:\n"
-        f"    Enter: [bold green]family.cloudflare-dns.com[/] → Save.\n\n"
+        f"    • [bold green]family.cloudflare-dns.com[/]  (blocks adult + malware)\n"
+        f"    • [bold green]family-filter-dns.cleanbrowsing.org[/]  (adult + SafeSearch + YouTube Strict)\n\n"
         f"  [bold green]Option C — Rooted Android (tsu):[/]\n"
         f"    Run [bold]tsu -c './pyblocker-run.sh serve -p 53'[/] to bind standard port 53 directly.\n\n"
-        f"[bold yellow]Tip: Keep Termux Awake & Password Protected[/bold yellow]\n"
-        f"  • Install [bold]Termux:Boot[/] (from F-Droid) so ~/.termux/boot/start-pyblocker.sh runs on reboot.\n"
-        f"  • Disable Android Battery Optimization for Termux.\n"
-        f"  • Change/reset password anytime: [bold]./pyblocker-run.sh lock[/] or [bold]./pyblocker-run.sh lock --reset[/]"
+        f"[bold yellow]Parental Tips (Keep Protection Active)[/bold yellow]\n"
+        f"  • Install [bold]Termux:Boot[/] (F-Droid) & disable Android Battery Optimization for Termux.\n"
+        f"  • Enable Android [bold]Always-on VPN[/] + [bold]Block connections without VPN[/] for your DNS app.\n"
+        f"  • Change/reset password: [bold]./pyblocker-run.sh lock[/] or [bold]./pyblocker-run.sh lock --reset[/]"
     )
     console.print(Panel(guide_text, title="📱 TERMUX (ANDROID) SETUP GUIDE", border_style="cyan"))
 
@@ -488,8 +500,13 @@ def _service_data_dir() -> str:
 
 def _service_unit() -> str:
     import shutil
-    exe = shutil.which("pyblocker") or f"{sys.executable} -m app.main"
-    config_path = Path(__file__).resolve().parents[1] / "config" / "config.yaml"
+    project_dir = Path(__file__).resolve().parents[1]
+    venv_py = project_dir / ".venv" / "bin" / "python"
+    if venv_py.is_file():
+        exe = f"{venv_py} -m app.main"
+    else:
+        exe = shutil.which("pyblocker") or f"{sys.executable} -m app.main"
+    config_path = project_dir / "config" / "config.yaml"
     data_dir = _service_data_dir()
     return (
         "[Unit]\n"
@@ -497,6 +514,7 @@ def _service_unit() -> str:
         "After=network-online.target\n"
         "Wants=network-online.target\n\n"
         "[Service]\n"
+        f"WorkingDirectory={project_dir}\n"
         f"Environment=PYBLOCKER_DATA={data_dir}\n"
         f"Environment=PYBLOCKER_CONFIG={config_path}\n"
         f"ExecStart={exe} --config {config_path} serve --protect-host\n"
@@ -510,8 +528,13 @@ def _service_unit() -> str:
 
 def _update_service_unit() -> str:
     import shutil
-    exe = shutil.which("pyblocker") or f"{sys.executable} -m app.main"
-    config_path = Path(__file__).resolve().parents[1] / "config" / "config.yaml"
+    project_dir = Path(__file__).resolve().parents[1]
+    venv_py = project_dir / ".venv" / "bin" / "python"
+    if venv_py.is_file():
+        exe = f"{venv_py} -m app.main"
+    else:
+        exe = shutil.which("pyblocker") or f"{sys.executable} -m app.main"
+    config_path = project_dir / "config" / "config.yaml"
     data_dir = _service_data_dir()
     return (
         "[Unit]\n"
@@ -520,6 +543,7 @@ def _update_service_unit() -> str:
         "Wants=network-online.target\n\n"
         "[Service]\n"
         "Type=oneshot\n"
+        f"WorkingDirectory={project_dir}\n"
         f"Environment=PYBLOCKER_DATA={data_dir}\n"
         f"Environment=PYBLOCKER_CONFIG={config_path}\n"
         f"ExecStart={exe} --config {config_path} family-update\n"
@@ -556,14 +580,14 @@ def _require_admin(action: str) -> None:
 
 @app.command()
 def install(
-    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (Termux daemon default: 5353)"),
+    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (Termux / non-systemd daemon default: 5353)"),
 ):
     """Install as a background service (systemd on Linux, daemon + Termux:Boot on Android)."""
     import subprocess
-    from .core.constants import is_termux
+    from .core.constants import has_systemd, is_termux
 
-    if is_termux():
-        from .network.firewall import is_admin
+    if is_termux() or (sys.platform == "linux" and not has_systemd()):
+        from .network.firewall import can_bind_privileged_port
         from .network.termux import (
             default_termux_port,
             log_file,
@@ -574,14 +598,22 @@ def install(
         project_dir = Path(__file__).resolve().parents[1]
         cfg_path = Path(_state["config"]) if _state["config"] else project_dir / "config" / "config.yaml"
         cfg_port = get_engine().config.dns.listen.port
-        default_p = cfg_port if (cfg_port >= 1024 or is_admin()) else default_termux_port()
+        default_p = cfg_port if (cfg_port >= 1024 or can_bind_privileged_port(cfg_port)) else default_termux_port()
         target_port = int(port if port is not None else default_p)
-        boot_script = write_boot_script(project_dir, port=target_port)
         stop_daemon()
-        pid = start_daemon(project_dir, port=target_port, config_path=cfg_path if cfg_path.exists() else None)
-        console.print(f"[green]✓ Termux background daemon started (PID {pid}, port {target_port})[/]")
-        console.print(f"[green]✓ Termux:Boot script created:[/] {boot_script}")
-        console.print(f"[dim]Logs: {log_file()} — run './pyblocker-run.sh termux-guide' for Android DNS routing.[/]")
+        try:
+            pid = start_daemon(project_dir, port=target_port, config_path=cfg_path if cfg_path.exists() else None)
+        except RuntimeError as exc:
+            console.print(Panel(f"[bold red]{exc}[/]", title="DAEMON START FAILED", border_style="red"))
+            raise typer.Exit(code=1)
+        label = "Termux" if is_termux() else "Background"
+        console.print(f"[green]✓ {label} daemon started (PID {pid}, port {target_port})[/]")
+        if is_termux():
+            boot_script = write_boot_script(project_dir, port=target_port)
+            console.print(f"[green]✓ Termux:Boot script created:[/] {boot_script}")
+            console.print(f"[dim]Logs: {log_file()} — run './pyblocker-run.sh termux-guide' for Android DNS routing.[/]")
+        else:
+            console.print(f"[dim]Logs: {log_file()} (systemd not active; running portable background daemon)[/]")
         return
 
     if sys.platform != "linux":
@@ -603,22 +635,27 @@ def install(
 
 @app.command()
 def start(
-    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (Termux daemon default: 5353)"),
+    port: Optional[int] = typer.Option(None, "--port", "-p", help="Listen port (Termux / non-systemd daemon default: 5353)"),
 ):
     """Start the background service (systemd on Linux, background daemon on Termux)."""
     import subprocess
-    from .core.constants import is_termux
+    from .core.constants import has_systemd, is_termux
 
-    if is_termux():
-        from .network.firewall import is_admin
+    if is_termux() or (sys.platform == "linux" and not has_systemd()):
+        from .network.firewall import can_bind_privileged_port
         from .network.termux import default_termux_port, log_file, start_daemon
         project_dir = Path(__file__).resolve().parents[1]
         cfg_path = Path(_state["config"]) if _state["config"] else project_dir / "config" / "config.yaml"
         cfg_port = get_engine().config.dns.listen.port
-        default_p = cfg_port if (cfg_port >= 1024 or is_admin()) else default_termux_port()
+        default_p = cfg_port if (cfg_port >= 1024 or can_bind_privileged_port(cfg_port)) else default_termux_port()
         target_port = int(port if port is not None else default_p)
-        pid = start_daemon(project_dir, port=target_port, config_path=cfg_path if cfg_path.exists() else None)
-        console.print(f"[green]✓ Termux daemon running (PID {pid}, port {target_port}, log: {log_file()})[/]")
+        try:
+            pid = start_daemon(project_dir, port=target_port, config_path=cfg_path if cfg_path.exists() else None)
+        except RuntimeError as exc:
+            console.print(Panel(f"[bold red]{exc}[/]", title="DAEMON START FAILED", border_style="red"))
+            raise typer.Exit(code=1)
+        label = "Termux" if is_termux() else "Background"
+        console.print(f"[green]✓ {label} daemon running (PID {pid}, port {target_port}, log: {log_file()})[/]")
         return
 
     _require_admin("start")
@@ -634,17 +671,18 @@ def start(
 def stop(password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked")):
     """Stop the background service (prompts for password if locked)."""
     import subprocess
-    from .core.constants import is_termux
+    from .core.constants import has_systemd, is_termux
     from .core.lock import require_unlock
 
     require_unlock(get_engine(), "stop service", password=password)
-    if is_termux():
+    if is_termux() or (sys.platform == "linux" and not has_systemd()):
         from .network.termux import stop_daemon
         stopped = stop_daemon()
+        label = "Termux" if is_termux() else "Background"
         if stopped:
-            console.print("[green]✓ Termux daemon stopped[/]")
+            console.print(f"[green]✓ {label} daemon stopped[/]")
         else:
-            console.print("[yellow]! Termux daemon was not running[/]")
+            console.print(f"[yellow]! {label} daemon was not running[/]")
         return
 
     _require_admin("stop")
@@ -660,14 +698,17 @@ def stop(password: Optional[str] = typer.Option(None, "--password", help="Admin 
 def uninstall(password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked")):
     """Remove the background service (prompts for password if locked)."""
     import subprocess
-    from .core.constants import is_termux
+    from .core.constants import has_systemd, is_termux
     from .core.lock import require_unlock
 
-    if is_termux():
+    if is_termux() or (sys.platform == "linux" and not has_systemd()):
         require_unlock(get_engine(), "uninstall service", password=password)
         from .network.termux import uninstall_daemon
         uninstall_daemon()
-        console.print("[green]✓ Termux daemon & Termux:Boot startup script removed[/]")
+        if is_termux():
+            console.print("[green]✓ Termux daemon & Termux:Boot startup script removed[/]")
+        else:
+            console.print("[green]✓ Background daemon removed[/]")
         return
 
     if sys.platform != "linux":
@@ -692,22 +733,24 @@ def doctor():
     import os
     import shutil
     import socket
-    from .core.constants import data_dir, is_termux
-    from .network.firewall import is_admin
+    from .core.constants import data_dir, has_systemd, is_termux, is_termux_proot
+    from .network.firewall import can_bind_privileged_port, is_admin
     from .network.interfaces import primary_interface, primary_ip
 
     e = get_engine()
     in_termux = is_termux()
+    in_proot = is_termux_proot()
     db_path = data_dir() / "blocklist.db"
     checks = []
     checks.append(("Python", sys.version.split()[0], True))
     if in_termux:
-        checks.append(("Environment", "Termux (Android)", True))
+        env_name = "Termux (Android) — proot Linux" if in_proot else "Termux (Android)"
+        checks.append(("Environment", env_name, True))
         has_wl = bool(shutil.which("termux-wake-lock"))
         checks.append((
             "Wake lock",
-            "available (termux-wake-lock)" if has_wl else "not installed (recommended: pkg install termux-api / termux-tools)",
-            has_wl,
+            "available (termux-wake-lock)" if has_wl else "not installed (optional in proot; install termux-tools in host Termux)",
+            True if in_proot else has_wl,
         ))
         from .network.termux import is_daemon_running
         running, pid = is_daemon_running()
@@ -730,13 +773,13 @@ def doctor():
 
     # Port check
     port = e.config.dns.listen.port
-    if in_termux and not is_admin() and port < 1024:
+    if (in_termux or (sys.platform == "linux" and not has_systemd())) and not can_bind_privileged_port(port) and port < 1024:
         from .network.termux import default_termux_port
         port = default_termux_port()
     host = e.config.dns.listen.host
     test_host = host if host not in ("auto", "") else "0.0.0.0"
     daemon_running = False
-    if in_termux:
+    if in_termux or (sys.platform == "linux" and not has_systemd()):
         from .network.termux import is_daemon_running as _tdr
         daemon_running, _ = _tdr()
     try:
@@ -825,15 +868,21 @@ def unlock(password: Optional[str] = typer.Option(None, "--password", help="Curr
 def family_enable(
     skip_extension: bool = typer.Option(False, "--skip-extension", help="Skip rebuilding browser extension rules"),
     no_lock: bool = typer.Option(False, "--no-lock", help="Skip interactive admin password prompt"),
+    youtube_mode: str = typer.Option("strict", "--youtube-mode", help="YouTube Restricted Mode: strict | moderate | off"),
+    allow_incognito: bool = typer.Option(False, "--allow-incognito", help="Allow Incognito/Private mode (still blocks DoH & enforces SafeSearch)"),
 ):
-    """Download adult/ad blocklists, enable SafeSearch & keyword filtering, and build extension rules."""
+    """Download adult/ad blocklists, enable Strict Parental Controls & Permanent SafeSearch, and build extension."""
     from .blocker.blocklists import update_lists
     from .core.config import save_config
     from .core.constants import is_termux
     from .core.lock import is_locked, prompt_new_password, set_password
     from .extension.builder import build_extension
     from .network import browser_policy
-    from .network.firewall import is_admin
+    from .network.firewall import can_bind_privileged_port, is_admin
+
+    yt_mode = youtube_mode.strip().lower()
+    if yt_mode not in ("strict", "moderate", "off"):
+        raise typer.BadParameter("youtube-mode must be one of: strict, moderate, off")
 
     in_termux = is_termux()
     e = get_engine()
@@ -846,8 +895,15 @@ def family_enable(
     cfg = e.config.model_copy(deep=True)
     cfg.family.keyword_filter = True
     cfg.family.safesearch = True
-    cfg.dns.upstream = ["1.1.1.3:53", "1.0.0.3:53"]
-    if in_termux and not is_admin() and cfg.dns.listen.port < 1024:
+    cfg.family.strict_parental = True
+    cfg.family.block_bypass_proxies = True
+    cfg.family.youtube_restricted = yt_mode
+    cfg.doh.enabled = True
+    cfg.doh.mode = "block"
+    cfg.dot.enabled = True
+    cfg.dot.block_port = True
+    cfg.dns.upstream = ["1.1.1.3:53", "1.0.0.3:53", "185.228.168.168:53"]
+    if in_termux and not can_bind_privileged_port(cfg.dns.listen.port) and cfg.dns.listen.port < 1024:
         from .network.termux import default_termux_port
         cfg.dns.listen.port = default_termux_port()
     e.update_config(cfg)
@@ -857,8 +913,12 @@ def family_enable(
         c["domains"] for c in e.list_categories() if c["enabled"]
     )
     console.print(f"[green]✓ Blocklists active:[/] {total_cats:,} total enabled category domains")
-    console.print(f"[green]✓ SafeSearch & keyword filter enabled[/] (config saved to {cfg_path})")
-    console.print(f"[green]✓ Upstream DNS set to Cloudflare for Families[/] (1.1.1.3:53, 1.0.0.3:53)")
+    console.print(
+        f"[green]✓ Strict Parental Controls & Permanent SafeSearch enabled[/] "
+        f"(Google, Bing, DDG, Brave, Ecosia, Qwant, Pixabay, Yandex, YouTube={yt_mode}, HTTPS/SVCB anti-bypass)"
+    )
+    console.print(f"[green]✓ Bypass-proxy, DoH & browser canary blocking active[/] (config saved to {cfg_path})")
+    console.print("[green]✓ Upstream DNS set to Family Shield resolvers[/] (1.1.1.3, 1.0.0.3, 185.228.168.168)")
 
     if not skip_extension:
         ext_res = build_extension(e)
@@ -874,12 +934,12 @@ def family_enable(
             "[bold]./pyblocker-run.sh termux-guide[/]."
         )
     elif is_admin():
-        applied = browser_policy.apply()
-        console.print(f"[green]✓ Browser policies applied ({len(applied)} file(s))[/]")
+        applied = browser_policy.apply(allow_incognito=allow_incognito)
+        console.print(f"[green]✓ Browser policies applied across all supported browsers ({len(applied)} file(s))[/]")
     else:
         console.print(
             "[yellow]! Run[/] [bold]sudo ./pyblocker-run.sh browser-policy apply[/] "
-            "[yellow]to lock down browser DoH & Incognito mode.[/]"
+            "[yellow]to lock down DoH, SafeSearch & Incognito across ALL desktop browsers.[/]"
         )
 
     if not no_lock and sys.stdin.isatty():
@@ -934,6 +994,8 @@ def family_disable(password: Optional[str] = typer.Option(None, "--password", he
     cfg = e.config.model_copy(deep=True)
     cfg.family.keyword_filter = False
     cfg.family.safesearch = False
+    cfg.family.strict_parental = False
+    cfg.family.block_bypass_proxies = False
     e.update_config(cfg)
     save_config(cfg, _state["config"])
     console.print("[green]✓ Family Shield disabled.[/]")
@@ -941,8 +1003,9 @@ def family_disable(password: Optional[str] = typer.Option(None, "--password", he
 
 @app.command("family-status")
 def family_status():
-    """Show Family Shield protection status (lists, SafeSearch, keywords, lock, browser policies)."""
+    """Show Family Shield & Strict Parental protection status."""
     from rich.table import Table
+    from .core.constants import has_systemd, is_termux
     from .core.lock import is_locked
     from .network import browser_policy
 
@@ -962,24 +1025,33 @@ def family_status():
             f"{c['domains']:,}",
         )
     console.print(tbl)
-    console.print(
-        f"SafeSearch     : {'[green]ON[/]' if e.config.family.safesearch else '[dim]OFF[/]'}\n"
-        f"Keyword Filter : {'[green]ON[/]' if e.config.family.keyword_filter else '[dim]OFF[/]'}\n"
-        f"Upstreams      : {', '.join(e.config.dns.upstream)}\n"
-        f"Admin Lock     : {'[green]LOCKED[/]' if is_locked(e) else '[yellow]UNLOCKED[/]'}"
+    fam = e.config.family
+    doh_str = (
+        f"[green]{e.config.doh.mode.upper()}[/]"
+        if e.config.doh.enabled else "[dim]OFF[/]"
     )
-    from .core.constants import is_termux
-    if is_termux():
+    console.print(
+        f"Strict Parental    : {'[green]ON (LOCKED)[/]' if fam.strict_parental else '[dim]OFF[/]'}\n"
+        f"Permanent SafeSrch : {'[green]ON[/] (Google, Bing, DDG, Brave, Ecosia, Qwant, Pixabay, Yandex)' if fam.safesearch else '[dim]OFF[/]'}\n"
+        f"YouTube Restricted : [cyan]{fam.youtube_restricted.upper()}[/]\n"
+        f"Keyword Filter     : {'[green]ON[/]' if fam.keyword_filter else '[dim]OFF[/]'}\n"
+        f"Bypass/Proxy Block : {'[green]ON[/]' if (fam.strict_parental or fam.block_bypass_proxies) else '[dim]OFF[/]'}\n"
+        f"DoH & Canary Block : {doh_str}\n"
+        f"Upstreams          : {', '.join(e.config.dns.upstream)}\n"
+        f"Admin Lock         : {'[green]LOCKED[/]' if is_locked(e) else '[yellow]UNLOCKED[/]'}"
+    )
+    if is_termux() or (sys.platform == "linux" and not has_systemd()):
         from .network.termux import is_daemon_running
         running, pid = is_daemon_running()
+        label = "Termux Daemon" if is_termux() else "Background Daemon"
         console.print(
-            f"Termux Daemon  : {'[green]RUNNING (PID ' + str(pid) + ')[/]' if running else '[dim]stopped[/]'}"
+            f"{label:19s}: {'[green]RUNNING (PID ' + str(pid) + ')[/]' if running else '[dim]stopped[/]'}"
         )
     else:
         pols = browser_policy.status()
         active_pols = [p["browser"] for p in pols if p["active"]]
         console.print(
-            f"Browser Policy : {', '.join(active_pols) if active_pols else '[dim]not applied[/]'}"
+            f"Browser Policy     : {', '.join(active_pols) if active_pols else '[dim]not applied[/]'}"
         )
 
 
@@ -987,29 +1059,38 @@ def family_status():
 def browser_policy_cmd(
     action: str = typer.Argument(..., help="apply | remove | status"),
     password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked (for remove)"),
+    allow_incognito: bool = typer.Option(
+        False,
+        "--allow-incognito/--block-incognito",
+        help="Allow Incognito/Private mode while keeping DoH disabled & SafeSearch enforced (default: block)",
+    ),
 ):
-    """Manage OS-level browser policies (disables DoH bypass and Incognito mode)."""
+    """Manage OS-level browser policies for ALL desktop browsers (Chrome, Brave, Edge, Opera, Vivaldi, Firefox, LibreWolf...)."""
     from .core.constants import is_termux
     from .core.lock import require_unlock
     from .network import browser_policy
 
     if is_termux():
         console.print(
-            "[yellow]! OS desktop browser policies (/etc/opt/chrome, /etc/brave) do not apply on Android/Termux.\n"
+            "[yellow]! OS desktop browser policies (/etc/opt/chrome, /etc/brave, /etc/firefox) do not apply on Android/Termux.\n"
             "  Run [bold]./pyblocker-run.sh termux-guide[/] for mobile browser & Android DNS setup.[/]"
         )
         return
 
     act = action.strip().lower()
     if act == "status":
-        for row in browser_policy.status():
+        rows = browser_policy.status()
+        active_n = sum(1 for r in rows if r["active"])
+        for row in rows:
             flag = "[green]ACTIVE[/]" if row["active"] else "[dim]inactive[/]"
-            console.print(f"{row['browser']:20s} {flag}  [dim]{row['path']}[/]")
+            console.print(f"{row['browser']:22s} {flag}  [dim]{row['path']}[/]")
+        console.print(f"[dim]{active_n}/{len(rows)} browser policy locations active[/]")
         return
     if act == "apply":
         _require_admin("browser-policy apply")
-        paths = browser_policy.apply()
-        console.print(f"[green]✓ Applied browser policies ({len(paths)} file(s)):[/]")
+        paths = browser_policy.apply(allow_incognito=allow_incognito)
+        inc_note = "Incognito allowed (DoH off + SafeSearch enforced)" if allow_incognito else "Incognito/Private & Guest mode locked"
+        console.print(f"[green]✓ Applied universal browser policies ({len(paths)} file(s) — {inc_note}):[/]")
         for p in paths:
             console.print(f"  [dim]{p}[/]")
         return
@@ -1020,6 +1101,56 @@ def browser_policy_cmd(
         console.print(f"[green]✓ Removed browser policies ({len(paths)} file(s)).[/]")
         return
     raise typer.BadParameter("action must be one of: apply, remove, status")
+
+
+@app.command()
+def update(
+    no_git: bool = typer.Option(False, "--no-git", help="Skip git pull (only refresh blocklists, extension & service)"),
+    no_deps: bool = typer.Option(False, "--no-deps", help="Skip reinstalling Python dependencies"),
+    no_restart: bool = typer.Option(False, "--no-restart", help="Skip restarting background service/daemon"),
+):
+    """Easy one-command updater: pulls latest PyBlocker, updates lists, rebuilds extension & restarts daemon."""
+    import shutil
+    import subprocess
+    from .core.constants import has_systemd, is_termux
+    from .network.firewall import can_bind_privileged_port, is_admin
+
+    project_dir = Path(__file__).resolve().parents[1]
+    script = project_dir / "scripts" / "update.sh"
+
+    if not no_git and script.is_file() and shutil.which("bash"):
+        cmd = ["bash", str(script)]
+        if no_deps:
+            cmd.append("--no-deps")
+        if no_restart:
+            cmd.append("--no-restart")
+        res = subprocess.run(cmd, cwd=str(project_dir), check=False)
+        raise typer.Exit(code=res.returncode)
+
+    # Pure-Python in-process fallback (used with --no-git or on Windows/systems without bash)
+    console.print("[cyan]▸ Refreshing blocklists and rebuilding extension...[/]")
+    family_update()
+
+    if not is_termux() and is_admin():
+        from .network import browser_policy
+        applied = browser_policy.apply()
+        console.print(f"[green]✓ Refreshed browser policies ({len(applied)} file(s))[/]")
+
+    if not no_restart:
+        if is_termux() or (sys.platform == "linux" and not has_systemd()):
+            from .network.termux import default_termux_port, is_daemon_running, start_daemon, stop_daemon
+            was_running, _ = is_daemon_running()
+            if was_running:
+                stop_daemon()
+                cfg_path = Path(_state["config"]) if _state["config"] else project_dir / "config" / "config.yaml"
+                cfg_port = get_engine().config.dns.listen.port
+                target_port = cfg_port if (cfg_port >= 1024 or can_bind_privileged_port(cfg_port)) else default_termux_port()
+                pid = start_daemon(project_dir, port=target_port, config_path=cfg_path if cfg_path.exists() else None)
+                console.print(f"[green]✓ Restarted background daemon (PID {pid}, port {target_port})[/]")
+        elif sys.platform == "linux" and is_admin():
+            subprocess.run(["systemctl", "restart", "pyblocker"], check=False)
+            console.print("[green]✓ Restarted pyblocker.service[/]")
+    console.print("[green]✓ PyBlocker is up to date.[/]")
 
 
 @app.command("extension-build")

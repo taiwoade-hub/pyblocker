@@ -9,7 +9,7 @@ from typing import Optional
 
 from ..core.constants import DATA_DIR, is_termux
 from ..logging.logger import logger
-from .firewall import is_admin
+from .firewall import can_bind_privileged_port, is_admin
 from .interfaces import primary_interface, primary_ip
 
 BACKUP_FILE = DATA_DIR / "dns_backup.json"
@@ -83,10 +83,10 @@ def is_host_protected(server: Optional[str] = None) -> bool:
 
 def set_host_dns(server: str = "127.0.0.1", interface: Optional[str] = None) -> list[str]:
     """Configure this machine to use PyBlocker for its own DNS (requires admin)."""
-    if is_termux() and not is_admin():
+    if is_termux() and not can_bind_privileged_port():
         from ..core.exceptions import AdminRequiredError
         raise AdminRequiredError(
-            "Android/Termux cannot modify system DNS without root. "
+            "Android/Termux cannot modify system DNS without real root. "
             "Run './pyblocker-run.sh termux-guide' to route phone DNS to 127.0.0.1:5353 "
             "or set Android Private DNS to family.cloudflare-dns.com."
         )
@@ -141,7 +141,7 @@ def set_host_dns(server: str = "127.0.0.1", interface: Optional[str] = None) -> 
 
 def restore_host_dns(interface: Optional[str] = None) -> list[str]:
     """Revert this machine's DNS back to DHCP/original configuration (requires admin)."""
-    if is_termux() and not is_admin():
+    if is_termux() and not can_bind_privileged_port():
         from ..core.exceptions import AdminRequiredError
         raise AdminRequiredError(
             "Android/Termux system DNS is managed in Android Settings (Wi-Fi / Private DNS)."

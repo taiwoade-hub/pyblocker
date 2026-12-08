@@ -37,6 +37,11 @@ class SettingsScreen(Screen):
         if not require_tui_unlock(self.engine, self.console, "edit settings"):
             return
         what = select("Setting:", [
+            ("Strict Parental Controls (toggle)", "strict_parental"),
+            ("Permanent SafeSearch (toggle)", "safesearch"),
+            ("YouTube Restricted Mode (strict / moderate / off)", "youtube_restricted"),
+            ("Adult Keyword Filter (toggle)", "keyword_filter"),
+            ("Web Proxy & Bypass Blocker (toggle)", "block_bypass_proxies"),
             ("Blocked response (nxdomain / sinkhole)", "response"),
             ("Cache enabled toggle", "cache"),
             ("Log retention days", "retention"),
@@ -47,7 +52,30 @@ class SettingsScreen(Screen):
         if not what:
             return
         cfg = self.engine.config
-        if what == "response":
+        if what == "strict_parental":
+            cfg.family.strict_parental = not cfg.family.strict_parental
+            if cfg.family.strict_parental:
+                cfg.family.safesearch = True
+                cfg.family.keyword_filter = True
+                cfg.family.block_bypass_proxies = True
+                cfg.family.youtube_restricted = "strict"
+                cfg.doh.enabled = True
+                cfg.doh.mode = "block"
+        elif what == "safesearch":
+            cfg.family.safesearch = not cfg.family.safesearch
+        elif what == "youtube_restricted":
+            v = select("YouTube Restricted Mode:", [
+                ("Strict (strictest parental filtering)", "strict"),
+                ("Moderate", "moderate"),
+                ("Off", "off"),
+            ])
+            if v:
+                cfg.family.youtube_restricted = v
+        elif what == "keyword_filter":
+            cfg.family.keyword_filter = not cfg.family.keyword_filter
+        elif what == "block_bypass_proxies":
+            cfg.family.block_bypass_proxies = not cfg.family.block_bypass_proxies
+        elif what == "response":
             v = select("Response:", [
                 ("NXDOMAIN (domain looks nonexistent)", "nxdomain"),
                 ("Sinkhole (return configured address)", "sinkhole"),
@@ -70,6 +98,7 @@ class SettingsScreen(Screen):
             if v:
                 cfg.security.fail_mode = v
         self.engine.update_config(cfg)
-        self.console.print("[green]✓ applied (restart the server to change "
+        save_config(cfg)
+        self.console.print("[green]✓ applied and saved (restart the server to change "
                            "listen host/port)[/]")
         input("press ENTER to continue")

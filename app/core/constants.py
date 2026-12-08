@@ -19,13 +19,35 @@ LOG_RETENTION_DAYS = 30
 
 
 def is_termux() -> bool:
-    """Return True when running inside Termux on Android."""
+    """Return True when running inside Termux or a Termux proot-distro on Android."""
     if os.environ.get("TERMUX_VERSION"):
         return True
     prefix = os.environ.get("PREFIX", "")
     if "com.termux" in prefix:
         return True
-    return Path("/data/data/com.termux/files/usr").exists()
+    if os.environ.get("PROOT_TMP_DIR") and "com.termux" in os.environ.get("PROOT_TMP_DIR", ""):
+        return True
+    return Path("/data/data/com.termux/files/usr").exists() or Path("/data/data/com.termux").exists()
+
+
+def is_termux_proot() -> bool:
+    """Return True when running a Linux distro (e.g. Ubuntu) inside Termux proot-distro."""
+    if not is_termux():
+        return False
+    prefix = os.environ.get("PREFIX", "")
+    # Native Termux sets PREFIX=/data/data/com.termux/files/usr and has no /etc/os-release
+    if Path("/etc/os-release").is_file() and "com.termux" not in prefix:
+        return True
+    if os.environ.get("PROOT_TMP_DIR"):
+        return True
+    return False
+
+
+def has_systemd() -> bool:
+    """Return True when systemd is active as the host init system (PID 1)."""
+    if sys.platform != "linux" or is_termux():
+        return False
+    return Path("/run/systemd/system").is_dir()
 
 
 def data_dir() -> Path:

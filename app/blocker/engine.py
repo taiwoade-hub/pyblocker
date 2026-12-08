@@ -31,6 +31,7 @@ from ..storage.models import Category, Client, Domain, Rule, Setting
 from ..storage.repositories import (CategoryRepository, ClientRepository,
                                     LogRepository, RuleRepository,
                                     SettingsRepository)
+from .blocklists import is_bypass_domain
 from .keywords import is_adult_by_keyword
 from .matcher import DomainMatcher
 from .rules import build_view, compute_state, describe_schedule
@@ -330,6 +331,13 @@ class PyBlockerEngine:
                                     rule_type="adult-keyword"),
                 reason="adult-keyword",
             )
+        if (self.config.family.strict_parental or self.config.family.block_bypass_proxies) and is_bypass_domain(domain):
+            return Decision(
+                Action.BLOCK,
+                matched=MatchResult(domain=domain, rule_id=None,
+                                    rule_type="bypass-proxy"),
+                reason="bypass-proxy",
+            )
         if self.config.doh.enabled and doh_detector.is_doh_endpoint(domain):
             if self.config.doh.mode == "block":
                 return Decision(Action.BLOCK,
@@ -343,6 +351,16 @@ class PyBlockerEngine:
 
     def _resolve_safesearch(self, request: DNSRecord, domain: str,
                             target: str, qtype: int, tcp: bool) -> bytes:
+        # Block HTTPS (65) / SVCB (64) records with NODATA so browsers cannot
+        # bypass SafeSearch via non-SafeSearch ipv4hint/ipv6hint or QUIC hints.
+        if qtype in (64, 65):
+            reply = request.reply()
+            reply.header.rcode = 0  # NOERROR / NODATA
+            return reply.pack()
+        if qtype == QTYPE.CNAME:
+            reply = request.reply()
+            reply.add_answer(RR(request.q.qname, QTYPE.CNAME, ttl=300, rdata=CNAME(target)))
+            return reply.pack()
         q = DNSRecord.question(target, qtype_name(qtype))
         resp = self.upstream.resolve(q.pack())
         if not tcp and len(resp) > 512:
@@ -389,9 +407,9 @@ class PyBlockerEngine:
                 self._record(client_ip, domain, decision, qtype, t0, "block", kind)
                 return out
 
-            ss_target = (safesearch_target(domain)
+            ss_target = (safesearch_target(domain, youtube_mode=self.config.family.youtube_restricted)
                          if (self.config.family.safesearch
-                             and qtype in (QTYPE.A, QTYPE.AAAA))
+                             and qtype in (QTYPE.A, QTYPE.AAAA, QTYPE.CNAME, 64, 65))
                          else None)
             key = (f"ss:{domain}" if ss_target else domain, qtype)
             cached = self.cache.get(key) if self.cache else None

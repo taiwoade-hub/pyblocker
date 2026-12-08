@@ -10,7 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from ..blocker.blocklists import BUILTIN_ADULT_AD_NETWORKS, parse_list
+from ..blocker.blocklists import (
+    BUILTIN_ADULT_AD_NETWORKS,
+    BUILTIN_BYPASS_DOMAINS,
+    parse_list,
+)
 from ..blocker.keywords import EXTENSION_KEYWORDS
 from ..core.constants import DATA_DIR
 from ..storage.models import Category, Domain
@@ -174,9 +178,9 @@ def _collect_adult_domains(engine, max_domains: int) -> List[str]:
         if by_cat:
             by_cat.setdefault("adult-ads", sorted(BUILTIN_ADULT_AD_NETWORKS))
 
-    # Prioritize core adult lists + ads before massive OISD list
+    # Prioritize core adult lists, adult ad networks, and bypass proxies before massive OISD list
     priority_order = ["adult-ads", "adult-stevenblack", "adult-blocklistproject"]
-    core: List[str] = []
+    core: List[str] = sorted(BUILTIN_BYPASS_DOMAINS)
     oisd: List[str] = []
     others: List[str] = []
 
@@ -203,7 +207,7 @@ def _collect_adult_domains(engine, max_domains: int) -> List[str]:
 
 
 def build_safesearch_rules() -> List[dict]:
-    """Return DNR SafeSearch rules for Google, Bing, DuckDuckGo, and YouTube."""
+    """Return DNR permanent SafeSearch & Restricted Mode rules for all major engines."""
     return [
         {
             "id": 1,
@@ -213,13 +217,16 @@ def build_safesearch_rules() -> List[dict]:
                 "redirect": {
                     "transform": {
                         "queryTransform": {
-                            "addOrReplaceParams": [{"key": "safe", "value": "active"}]
+                            "addOrReplaceParams": [
+                                {"key": "safe", "value": "active"},
+                                {"key": "ssui", "value": "on"},
+                            ]
                         }
                     }
                 },
             },
             "condition": {
-                "regexFilter": r"^https://www\.google\.[a-z.]+/search",
+                "regexFilter": r"^https?://(www\.|m\.)?google\.[a-z.]+/search",
                 "resourceTypes": ["main_frame"],
             },
         },
@@ -249,6 +256,24 @@ def build_safesearch_rules() -> List[dict]:
                 "redirect": {
                     "transform": {
                         "queryTransform": {
+                            "addOrReplaceParams": [{"key": "adlt", "value": "strict"}]
+                        }
+                    }
+                },
+            },
+            "condition": {
+                "regexFilter": r"^https?://(www\.|m\.)?bing\.com/(images|videos)/search",
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 4,
+            "priority": 2,
+            "action": {
+                "type": "redirect",
+                "redirect": {
+                    "transform": {
+                        "queryTransform": {
                             "addOrReplaceParams": [{"key": "kp", "value": "1"}]
                         }
                     }
@@ -260,7 +285,115 @@ def build_safesearch_rules() -> List[dict]:
             },
         },
         {
-            "id": 4,
+            "id": 5,
+            "priority": 2,
+            "action": {
+                "type": "redirect",
+                "redirect": {
+                    "transform": {
+                        "queryTransform": {
+                            "addOrReplaceParams": [{"key": "vm", "value": "r"}]
+                        }
+                    }
+                },
+            },
+            "condition": {
+                "urlFilter": "||search.yahoo.com/search",
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 6,
+            "priority": 2,
+            "action": {
+                "type": "redirect",
+                "redirect": {
+                    "transform": {
+                        "queryTransform": {
+                            "addOrReplaceParams": [{"key": "safesearch", "value": "strict"}]
+                        }
+                    }
+                },
+            },
+            "condition": {
+                "regexFilter": r"^https?://search\.brave\.com/(search|images|videos)",
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 7,
+            "priority": 2,
+            "action": {
+                "type": "redirect",
+                "redirect": {
+                    "transform": {
+                        "queryTransform": {
+                            "addOrReplaceParams": [{"key": "safesearch", "value": "2"}]
+                        }
+                    }
+                },
+            },
+            "condition": {
+                "regexFilter": r"^https?://(www\.)?ecosia\.org/(search|images|videos)",
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 8,
+            "priority": 2,
+            "action": {
+                "type": "redirect",
+                "redirect": {
+                    "transform": {
+                        "queryTransform": {
+                            "addOrReplaceParams": [{"key": "s", "value": "2"}]
+                        }
+                    }
+                },
+            },
+            "condition": {
+                "urlFilter": "||qwant.com/",
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 9,
+            "priority": 2,
+            "action": {
+                "type": "redirect",
+                "redirect": {
+                    "transform": {
+                        "queryTransform": {
+                            "addOrReplaceParams": [{"key": "ff", "value": "1"}]
+                        }
+                    }
+                },
+            },
+            "condition": {
+                "regexFilter": r"^https?://(www\.)?startpage\.com/(do|sp)/search",
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 10,
+            "priority": 2,
+            "action": {
+                "type": "redirect",
+                "redirect": {
+                    "transform": {
+                        "queryTransform": {
+                            "addOrReplaceParams": [{"key": "family", "value": "yes"}]
+                        }
+                    }
+                },
+            },
+            "condition": {
+                "regexFilter": r"^https?://(www\.)?yandex\.(com|ru)/search",
+                "resourceTypes": ["main_frame"],
+            },
+        },
+        {
+            "id": 11,
             "priority": 2,
             "action": {
                 "type": "modifyHeaders",
@@ -286,6 +419,35 @@ def build_safesearch_rules() -> List[dict]:
                     "media",
                     "other",
                 ],
+            },
+        },
+        {
+            "id": 12,
+            "priority": 2,
+            "action": {
+                "type": "modifyHeaders",
+                "requestHeaders": [
+                    {
+                        "header": "Prefer",
+                        "operation": "set",
+                        "value": "safe",
+                    }
+                ],
+            },
+            "condition": {
+                "requestDomains": [
+                    "google.com",
+                    "bing.com",
+                    "duckduckgo.com",
+                    "search.brave.com",
+                    "ecosia.org",
+                    "qwant.com",
+                    "startpage.com",
+                    "search.yahoo.com",
+                    "yandex.com",
+                    "yandex.ru",
+                ],
+                "resourceTypes": ["main_frame", "sub_frame", "xmlhttprequest"],
             },
         },
     ]

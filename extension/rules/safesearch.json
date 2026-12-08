@@ -11,6 +11,10 @@
               {
                 "key": "safe",
                 "value": "active"
+              },
+              {
+                "key": "ssui",
+                "value": "on"
               }
             ]
           }
@@ -18,7 +22,7 @@
       }
     },
     "condition": {
-      "regexFilter": "^https://www\\.google\\.[a-z.]+/search",
+      "regexFilter": "^https?://(www\\.|m\\.)?google\\.[a-z.]+/search",
       "resourceTypes": [
         "main_frame"
       ]
@@ -59,6 +63,31 @@
           "queryTransform": {
             "addOrReplaceParams": [
               {
+                "key": "adlt",
+                "value": "strict"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://(www\\.|m\\.)?bing\\.com/(images|videos)/search",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
                 "key": "kp",
                 "value": "1"
               }
@@ -75,7 +104,157 @@
     }
   },
   {
-    "id": 4,
+    "id": 5,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
+                "key": "vm",
+                "value": "r"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "urlFilter": "||search.yahoo.com/search",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 6,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
+                "key": "safesearch",
+                "value": "strict"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://search\\.brave\\.com/(search|images|videos)",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 7,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
+                "key": "safesearch",
+                "value": "2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://(www\\.)?ecosia\\.org/(search|images|videos)",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 8,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
+                "key": "s",
+                "value": "2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "urlFilter": "||qwant.com/",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 9,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
+                "key": "ff",
+                "value": "1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://(www\\.)?startpage\\.com/(do|sp)/search",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 10,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
+                "key": "family",
+                "value": "yes"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://(www\\.)?yandex\\.(com|ru)/search",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 11,
     "priority": 2,
     "action": {
       "type": "modifyHeaders",
@@ -100,6 +279,39 @@
         "script",
         "media",
         "other"
+      ]
+    }
+  },
+  {
+    "id": 12,
+    "priority": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Prefer",
+          "operation": "set",
+          "value": "safe"
+        }
+      ]
+    },
+    "condition": {
+      "requestDomains": [
+        "google.com",
+        "bing.com",
+        "duckduckgo.com",
+        "search.brave.com",
+        "ecosia.org",
+        "qwant.com",
+        "startpage.com",
+        "search.yahoo.com",
+        "yandex.com",
+        "yandex.ru"
+      ],
+      "resourceTypes": [
+        "main_frame",
+        "sub_frame",
+        "xmlhttprequest"
       ]
     }
   }

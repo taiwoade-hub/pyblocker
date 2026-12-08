@@ -40,6 +40,11 @@ def test_extension_build_structure(tmp_path):
     assert len(kw_rules) == 2
     assert kw_rules[0]["condition"]["regexFilter"].startswith("^https?://[^/]*(")
 
+    ss_rules = json.loads((tmp_path / "rules" / "safesearch.json").read_text(encoding="utf-8"))
+    assert len(ss_rules) >= 12
+    assert any(r["action"].get("type") == "modifyHeaders" and r["action"]["requestHeaders"][0]["header"] == "Prefer" for r in ss_rules)
+    assert any("brave" in r["condition"].get("regexFilter", "") for r in ss_rules)
+
     assert (tmp_path / "rules" / "meta.json").is_file()
     assert (tmp_path / "blocked.html").is_file()
     assert (tmp_path / "icons" / "icon128.png").is_file()

@@ -11,7 +11,9 @@ The PyBlocker host's own upstream traffic (OUTPUT chain) is not touched.
 """
 from __future__ import annotations
 import ctypes
+import errno
 import os
+import socket
 import subprocess
 import sys
 
@@ -25,6 +27,36 @@ def is_admin() -> bool:
         except Exception:
             return False
     return os.geteuid() == 0 if hasattr(os, "geteuid") else False
+
+
+def can_bind_privileged_port(port: int = 53) -> bool:
+    """Return True only if the kernel actually allows binding a privileged port.
+
+    Inside Termux proot-distro (e.g. Ubuntu on Android), ``os.geteuid()`` is
+    spoofed to 0 (fake root) so ``is_admin()`` is True, yet the Android kernel
+    still rejects binding ports below 1024 with EACCES/EPERM. Probing a real
+    UDP bind on loopback distinguishes real root from fake-root proot.
+    """
+    if port >= 1024:
+        return True
+    if not is_admin():
+        return False
+    if sys.platform == "win32":
+        return True
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", port))
+        return True
+    except PermissionError:
+        return False
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            return False
+        # EADDRINUSE means the kernel permitted the privileged-port check
+        return exc.errno == errno.EADDRINUSE
+    finally:
+        s.close()
 
 
 def _run(cmd: str):

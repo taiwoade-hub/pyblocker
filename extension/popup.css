@@ -171,3 +171,28 @@ body {
 .preview-btn:hover {
   background: #f9fafb;
 }
+
+.mini-btn {
+  margin-left: auto;
+  border: 1px solid #111827;
+  background: #ffffff;
+  color: #111827;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mini-btn:hover {
+  background: #f3f4f6;
+}
+
+.hidden {
+  display: none;
+}
+
+.check-warn {
+  border-color: #111827;
+  font-weight: 800;
+}

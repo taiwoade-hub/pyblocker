@@ -152,3 +152,51 @@ def test_termux_daemon_lifecycle_and_password_guard(tmp_path, monkeypatch):
         termux.stop_daemon()
         main_mod._state["engine"] = None
         eng.shutdown()
+
+
+def test_termux_proot_fake_root_defaults_to_5353(tmp_path, monkeypatch):
+    """Inside Termux proot-distro Ubuntu, is_admin() is True (fake uid=0) but kernel rejects port 53."""
+    monkeypatch.setenv("TERMUX_VERSION", "0.118.1")
+    monkeypatch.setenv("PYBLOCKER_DATA", str(tmp_path))
+
+    with patch("app.network.firewall.is_admin", return_value=True), \
+         patch("app.network.termux.can_bind_privileged_port", return_value=False):
+        assert termux.default_termux_port() == 5353
+        with pytest.raises(RuntimeError, match="Cannot bind privileged port 53"):
+            termux.start_daemon(tmp_path, port=53)
+
+
+def test_upstream_tc_bit_is_0x02(monkeypatch):
+    """DNS TC (truncation) bit is bit 1 (0x02) of byte 2, not 0x40."""
+    from app.dns.upstream import UpstreamResolver
+
+    resolver = UpstreamResolver(["1.1.1.3:53"], timeout=1.0)
+    tcp_calls = []
+    monkeypatch.setattr(resolver, "_tcp_query", lambda h, p, d: (tcp_calls.append((h, p)), b"tcp-ok")[1])
+
+    # Response with byte 2 = 0x80 (QR=1, TC=0) -> should NOT trigger TCP
+    class _FakeSock:
+        def __init__(self, payload):
+            self._payload = payload
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def settimeout(self, t):
+            pass
+        def sendto(self, d, a):
+            pass
+        def recvfrom(self, n):
+            return self._payload, ("1.1.1.3", 53)
+
+    # 0x40 is NOT TC bit -> stays UDP
+    with patch("app.dns.upstream.socket.socket", return_value=_FakeSock(b"\x12\x34\xc0\x00" + b"\x00" * 8)):
+        out = resolver.resolve(b"\x12\x34" + b"\x00" * 10)
+        assert out != b"tcp-ok"
+        assert tcp_calls == []
+
+    # 0x02 IS TC bit -> retries via TCP
+    with patch("app.dns.upstream.socket.socket", return_value=_FakeSock(b"\x12\x34\x82\x00" + b"\x00" * 8)):
+        out = resolver.resolve(b"\x12\x34" + b"\x00" * 10)
+        assert out == b"tcp-ok"
+        assert len(tcp_calls) == 1

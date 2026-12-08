@@ -9,7 +9,7 @@
       }
     },
     "condition": {
-      "regexFilter": "^https?://[^/]*(porn|xxx|xvideo|xnxx|xhamster|pornhub|redtube|youporn|hentai|nsfw|camgirl|camsoda|chaturbate|stripchat|onlyfans|brazzers|bangbros|milf|sexcam|livesex|sexchat|adultfriend|hookup|sex\\-video|sex\\-cam|freesex)",
+      "regexFilter": "^https?://[^/]*(porn|xxx|xvideo|xnxx|xhamster|pornhub|redtube|youporn|tube8|spankbang|eporner|youjizz|tnaflix|drtuber|motherless|hentai|nhentai|hanime|rule34|erotica|literotica|nsfw|camgirl|camsoda|chaturbate|stripchat|livejasmin|bongacams|myfreecams|onlyfans|fansly|manyvids|brazzers|bangbros|naughtyamerica|realitykings|milf|sexcam|livesex|sexchat|sexvideo|adultfriend|hookup|sex\\-video|sex\\-cam|freesex)",
       "isUrlFilterCaseSensitive": false,
       "resourceTypes": [
         "main_frame"
@@ -23,7 +23,7 @@
       "type": "block"
     },
     "condition": {
-      "regexFilter": "^https?://[^/]*(porn|xxx|xvideo|xnxx|xhamster|pornhub|redtube|youporn|hentai|nsfw|camgirl|camsoda|chaturbate|stripchat|onlyfans|brazzers|bangbros|milf|sexcam|livesex|sexchat|adultfriend|hookup|sex\\-video|sex\\-cam|freesex)",
+      "regexFilter": "^https?://[^/]*(porn|xxx|xvideo|xnxx|xhamster|pornhub|redtube|youporn|tube8|spankbang|eporner|youjizz|tnaflix|drtuber|motherless|hentai|nhentai|hanime|rule34|erotica|literotica|nsfw|camgirl|camsoda|chaturbate|stripchat|livejasmin|bongacams|myfreecams|onlyfans|fansly|manyvids|brazzers|bangbros|naughtyamerica|realitykings|milf|sexcam|livesex|sexchat|sexvideo|adultfriend|hookup|sex\\-video|sex\\-cam|freesex)",
       "isUrlFilterCaseSensitive": false,
       "resourceTypes": [
         "sub_frame",

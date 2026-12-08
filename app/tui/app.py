@@ -46,15 +46,17 @@ class TuiApp:
             except Exception as e:
                 self.console.print(f"[red]error:[/] {e}")
         if self.engine.is_running():
+            from ..core.lock import require_tui_unlock
             from .widgets.dialogs import confirm
             if confirm("DNS server running in this session — stop it on exit?",
                        True):
-                self.engine.stop_server()
+                if require_tui_unlock(self.engine, self.console, "stop DNS server"):
+                    self.engine.stop_server()
         self.console.print("[dim]bye.[/]")
 
     def main_menu(self):
         self.console.clear()
-        self.console.print(render_header("Main Menu"))
+        self.console.print(render_header("Main Menu", width=self.console.width))
         self.console.print(render_firewall_banner(self.engine))
         self.console.print(render_status_panel(self.engine))
         self.console.print()

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 cd "$(dirname "$0")"
 
+# Fast-path `./pyblocker-run.sh update` so updating works even if .venv is missing/broken
+if [ "${1:-}" = "update" ] && [ -f "scripts/update.sh" ]; then
+  shift
+  exec bash scripts/update.sh "$@"
+fi
+
 if [ -z "${PYBLOCKER_CONFIG:-}" ] && [ -f config/config.yaml ]; then
   export PYBLOCKER_CONFIG="$PWD/config/config.yaml"
 fi
@@ -36,7 +42,7 @@ for arg in "$@"; do
 done
 
 if [ "$is_serve" -eq 1 ] && command -v pgrep >/dev/null 2>&1; then
-  existing_pid="$(pgrep -f "app\.main.*serve" | grep -v "^$$\$" | head -n 1 || true)"
+  existing_pid="$(pgrep -f "[a]pp\.main.*serve" | grep -v "^$$\$" | grep -v "^$PPID\$" | head -n 1 || true)"
   if [ -n "$existing_pid" ] && kill -0 "$existing_pid" 2>/dev/null; then
     echo "PyBlocker is already running (PID $existing_pid) on the configured DNS address."
     echo "Use the existing server, or stop it with: kill $existing_pid (or sudo kill $existing_pid)"

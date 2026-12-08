@@ -49,6 +49,42 @@ BUILTIN_ADULT_AD_NETWORKS = {
     "crakrevenue.com",
 }
 
+# Open web proxies, anonymizers, and unfiltered adult-only search engines
+# blocked when strict parental controls / bypass blocking is active.
+BUILTIN_BYPASS_DOMAINS = {
+    "croxyproxy.com",
+    "croxyproxy.rocks",
+    "croxyproxy.net",
+    "blockaway.net",
+    "proxyium.com",
+    "proxysite.com",
+    "kproxy.com",
+    "hidester.com",
+    "plainproxies.com",
+    "4everproxy.com",
+    "filterbypass.me",
+    "zend2.com",
+    "proxfree.com",
+    "hidemyass-freeproxy.com",
+    "whoer.net",
+    "vpnbook.com",
+    "hide.me",
+    "nudevista.com",
+    "pornmd.com",
+    "findtubes.com",
+    "fapdu.com",
+    "booble.com",
+}
+
+
+def is_bypass_domain(domain: str) -> bool:
+    """Return True if `domain` matches a known web-proxy / adult-search bypass domain."""
+    if not domain:
+        return False
+    d = domain.strip().lower().rstrip(".")
+    labels = d.split(".")
+    return any(".".join(labels[i:]) in BUILTIN_BYPASS_DOMAINS for i in range(len(labels)))
+
 _SKIP_NAMES = {
     "localhost",
     "localhost.localdomain",
