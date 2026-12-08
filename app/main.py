@@ -852,10 +852,19 @@ def lock(
 ):
     """Lock Family Shield settings with an admin password (or change/reset it)."""
     from .core.constants import is_termux
-    from .core.lock import is_locked, prompt_new_password, require_unlock, set_password
+    from .core.lock import (
+        is_locked,
+        is_permanent_forever,
+        prompt_new_password,
+        require_unlock,
+        set_password,
+    )
 
     e = get_engine()
     if reset:
+        if is_permanent_forever(e):
+            console.print("[bold red]🔒 PERMANENT LOCKDOWN ACTIVE[/] — password reset is disabled.")
+            raise typer.Exit(4)
         if not is_termux():
             _require_admin("reset lock password")
         elif sys.stdin.isatty() and password is None:
@@ -1052,22 +1061,29 @@ def family_status():
         )
     console.print(tbl)
     fam = e.config.family
-    from .core.lock import format_remaining, get_unlock_delay, unlock_request_status
+    from .core.lock import format_remaining, get_unlock_delay, is_permanent_forever, unlock_request_status
+    forever_locked = is_permanent_forever(e)
     delay_s = get_unlock_delay(e)
     req_st = unlock_request_status(e)
-    delay_str = (
-        f"[green]{format_remaining(delay_s)} cooling-off[/]"
-        + (f" ([yellow]unlock pending: {format_remaining(float(req_st['remaining_seconds']))} left[/])"
-           if req_st["requested_at"] is not None else "")
-        if delay_s > 0 else "[dim]none (password only)[/]"
-    )
+    if forever_locked:
+        lock_mode_str = "[bold green]PERMANENT (NO-UNLOCK)[/]"
+    elif fam.permanent_lock or delay_s > 0:
+        delay_str = (
+            f"[green]{format_remaining(delay_s)} cooling-off[/]"
+            + (f" ([yellow]unlock pending: {format_remaining(float(req_st['remaining_seconds']))} left[/])"
+               if req_st["requested_at"] is not None else "")
+            if delay_s > 0 else "[dim]password only[/]"
+        )
+        lock_mode_str = f"[green]ACTIVE[/]  [dim]([/]{delay_str}[dim])[/]"
+    else:
+        lock_mode_str = "[dim]standard[/]"
     doh_str = (
         f"[green]{e.config.doh.mode.upper()}[/]"
         if e.config.doh.enabled else "[dim]OFF[/]"
     )
     console.print(
         f"Strict Parental    : {'[green]ON (LOCKED)[/]' if fam.strict_parental else '[dim]OFF[/]'}\n"
-        f"Permanent Lockdown : {'[green]ACTIVE[/]' if (fam.permanent_lock or delay_s > 0) else '[dim]standard[/]'}  [dim](delay: [/]{delay_str}[dim])[/]\n"
+        f"Permanent Lockdown : {lock_mode_str}\n"
         f"Permanent SafeSrch : {'[green]ON[/] (Google, Bing, DDG, Brave, Ecosia, Qwant, Pixabay, Yandex)' if fam.safesearch else '[dim]OFF[/]'}\n"
         f"YouTube Restricted : [cyan]{fam.youtube_restricted.upper()}[/]\n"
         f"Keyword Filter     : {'[green]ON[/]' if fam.keyword_filter else '[dim]OFF[/]'}\n"
@@ -1160,20 +1176,24 @@ def browser_policy_cmd(
 @app.command("lockdown")
 def lockdown_cmd(
     action: str = typer.Argument(..., help="enable | disable | status | cancel"),
-    delay: str = typer.Option("24h", "--delay", help="Cooling-off wait before unlocking/disabling (e.g. 24h, 72h, 7d, 0)"),
+    permanent: bool = typer.Option(False, "--permanent", help="Irreversible permanent lock (blocks disable/stop/uninstall/remove forever)"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt when enabling --permanent"),
+    delay: str = typer.Option("24h", "--delay", help="Cooling-off wait before unlocking/disabling (e.g. 24h, 72h, 7d, 0; ignored with --permanent)"),
     lock_extensions: bool = typer.Option(True, "--lock-extensions/--no-lock-extensions", help="Block browser extension pages (chrome://extensions, about:addons)"),
     firewall: bool = typer.Option(True, "--firewall/--no-firewall", help="Enable fail-closed outbound DNS/DoT/DoH host firewall (desktop root)"),
     immutable: bool = typer.Option(True, "--immutable/--no-immutable", help="Mark policy, service & config files immutable via chattr +i (Linux root)"),
     password: Optional[str] = typer.Option(None, "--password", help="Admin password if locked (for disable)"),
 ):
-    """Enable/manage Permanent Tamper-Resistant Lockdown (cooling-off delay, fail-closed firewall, immutable policies)."""
+    """Enable/manage Permanent Tamper-Resistant Lockdown (permanent no-unlock or cooling-off delay, fail-closed firewall, immutable policies)."""
     from .core.config import save_config
     from .core.constants import is_termux
     from .core.lock import (
         cancel_unlock_request,
+        enable_permanent_forever,
         format_remaining,
         get_unlock_delay,
         is_locked,
+        is_permanent_forever,
         prompt_new_password,
         require_unlock,
         set_password,
@@ -1194,17 +1214,27 @@ def lockdown_cmd(
     project_dir = Path(__file__).resolve().parents[1]
 
     if act == "status":
+        forever = is_permanent_forever(e)
         delay_s = get_unlock_delay(e)
         st = unlock_request_status(e)
+        mode_line = (
+            "[bold green]PERMANENT (NO-UNLOCK — IRREVERSIBLE)[/]"
+            if forever
+            else ("[bold green]ACTIVE[/]" if (e.config.family.permanent_lock or delay_s > 0) else "[dim]OFF[/]")
+        )
         console.print(Panel(
-            f"Permanent Lockdown : {'[bold green]ACTIVE[/]' if (e.config.family.permanent_lock or delay_s > 0) else '[dim]OFF[/]'}\n"
+            f"Permanent Lockdown : {mode_line}\n"
             f"Admin Password     : {'[green]LOCKED[/]' if is_locked(e) else '[yellow]UNLOCKED[/]'}\n"
-            f"Cooling-Off Delay  : {format_remaining(delay_s) if delay_s > 0 else 'none (password only)'}\n"
+            f"Cooling-Off Delay  : {'N/A (permanent no-unlock)' if forever else (format_remaining(delay_s) if delay_s > 0 else 'none (password only)')}\n"
             f"Unlock Request     : "
             + (
-                f"[yellow]PENDING — {format_remaining(float(st['remaining_seconds']))} left[/]"
-                if st["requested_at"] is not None and not st["ready"]
-                else ("[green]READY TO UNLOCK[/]" if st["requested_at"] is not None else "[dim]none[/]")
+                "[red]DISABLED (permanent lock)[/]"
+                if forever
+                else (
+                    f"[yellow]PENDING — {format_remaining(float(st['remaining_seconds']))} left[/]"
+                    if st["requested_at"] is not None and not st["ready"]
+                    else ("[green]READY TO UNLOCK[/]" if st["requested_at"] is not None else "[dim]none[/]")
+                )
             ) + "\n"
             f"Permanent SafeSrch : {'[green]ON[/]' if e.config.family.safesearch else '[red]OFF[/]'}\n"
             f"Strict Parental    : {'[green]ON[/]' if e.config.family.strict_parental else '[dim]OFF[/]'}",
@@ -1221,16 +1251,31 @@ def lockdown_cmd(
         return
 
     if act == "enable":
-        delay_clean = delay.strip().lower()
-        if delay_clean in ("0", "0s", "0m", "0h", "0d", "none", "off"):
-            delay_secs = 0
-        else:
-            try:
-                delay_secs = int(parse_duration(delay_clean).total_seconds())
-            except ValueError as exc:
-                raise typer.BadParameter(str(exc))
+        if permanent and not yes and sys.stdin.isatty():
+            console.print(Panel(
+                "[bold yellow]WARNING: IRREVERSIBLE PERMANENT LOCKDOWN[/]\n\n"
+                "This will permanently lock Family Shield, Permanent SafeSearch, and adult blocking ON.\n"
+                "Commands to stop, disable, unlock, remove rules, remove policies, or uninstall will be\n"
+                "[bold red]permanently refused[/] (updates & adding new blocks will continue working).",
+                border_style="yellow",
+            ))
+            confirm_txt = typer.prompt("Type PERMANENT to confirm")
+            if confirm_txt.strip() != "PERMANENT":
+                console.print("[yellow]Cancelled.[/]")
+                raise typer.Exit(0)
 
-        if not is_locked(e) and sys.stdin.isatty():
+        delay_secs = 0
+        if not permanent:
+            delay_clean = delay.strip().lower()
+            if delay_clean in ("0", "0s", "0m", "0h", "0d", "none", "off"):
+                delay_secs = 0
+            else:
+                try:
+                    delay_secs = int(parse_duration(delay_clean).total_seconds())
+                except ValueError as exc:
+                    raise typer.BadParameter(str(exc))
+
+        if not permanent and not is_locked(e) and sys.stdin.isatty():
             if typer.confirm("Set a parent/partner Family Shield admin password now?", default=True):
                 pw = prompt_new_password()
                 set_password(e, pw)
@@ -1247,7 +1292,7 @@ def lockdown_cmd(
         cfg.family.block_bypass_proxies = True
         cfg.family.youtube_restricted = "strict"
         cfg.family.permanent_lock = True
-        cfg.family.unlock_delay_hours = int(delay_secs // 3600)
+        cfg.family.unlock_delay_hours = 0 if permanent else int(delay_secs // 3600)
         cfg.doh.enabled = True
         cfg.doh.mode = "block"
         cfg.dot.enabled = True
@@ -1255,13 +1300,20 @@ def lockdown_cmd(
         e.update_config(cfg)
         save_config(cfg, _state["config"])
 
-        set_unlock_delay(e, delay_secs)
-        cancel_unlock_request(e)
-        console.print(
-            f"[green]✓ Permanent Lockdown enabled[/] "
-            f"(Permanent SafeSearch + Strict Parental + cooling-off delay: "
-            f"{format_remaining(delay_secs) if delay_secs > 0 else 'password-only'})."
-        )
+        if permanent:
+            enable_permanent_forever(e)
+            console.print(
+                "[bold green]🔒 PERMANENT LOCKDOWN ENABLED (NO-UNLOCK MODE)[/]\n"
+                "   Permanent SafeSearch, 1.2M+ adult/proxy blocklists & strict filtering are locked ON forever."
+            )
+        else:
+            set_unlock_delay(e, delay_secs)
+            cancel_unlock_request(e)
+            console.print(
+                f"[green]✓ Permanent Lockdown enabled[/] "
+                f"(Permanent SafeSearch + Strict Parental + cooling-off delay: "
+                f"{format_remaining(delay_secs) if delay_secs > 0 else 'password-only'})."
+            )
 
         if is_termux():
             console.print(

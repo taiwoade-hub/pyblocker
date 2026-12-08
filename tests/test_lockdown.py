@@ -211,3 +211,41 @@ def test_cooling_off_delay_permanent_lock_and_cli(tmp_path, monkeypatch):
         cancel_unlock_request(eng)
         main_mod._state["engine"] = None
         eng.shutdown()
+
+
+def test_permanent_forever_lock_blocks_all_disable_commands(tmp_path, monkeypatch):
+    from app.core.lock import is_permanent_forever
+
+    eng = _isolated_engine(tmp_path, monkeypatch)
+    try:
+        main_mod._state["engine"] = eng
+        monkeypatch.setenv("TERMUX_VERSION", "0.118.1")
+        eng.add_block("never-unblock.com", RuleType.FOREVER)
+        set_password(eng, "secretpass")
+
+        res = runner.invoke(main_mod.app, ["lockdown", "enable", "--permanent", "--yes"])
+        assert res.exit_code == 0
+        assert is_permanent_forever(eng) is True
+
+        # Every disable / stop / remove / unlock / reset command must fail with code 4
+        for cmd in (
+            ["remove", "never-unblock.com", "--password", "secretpass"],
+            ["family-disable", "--password", "secretpass"],
+            ["unlock", "--password", "secretpass"],
+            ["stop", "--password", "secretpass"],
+            ["uninstall", "--password", "secretpass"],
+            ["lockdown", "disable", "--password", "secretpass"],
+            ["lock", "--reset", "--password", "newpass"],
+        ):
+            r = runner.invoke(main_mod.app, cmd)
+            assert r.exit_code == 4, f"Expected exit code 4 for {cmd}, got {r.exit_code}: {r.output}"
+
+        # Adding new blocks & checking status still works
+        r_add = runner.invoke(main_mod.app, ["add", "another-bad-site.com"])
+        assert r_add.exit_code == 0
+        r_st = runner.invoke(main_mod.app, ["lockdown", "status"])
+        assert r_st.exit_code == 0
+        assert "PERMANENT (NO-UNLOCK" in r_st.output
+    finally:
+        main_mod._state["engine"] = None
+        eng.shutdown()

@@ -80,18 +80,20 @@ sudo ./pyblocker-run.sh browser-policy apply --allow-incognito
 Once you have loaded the browser extension, lock everything down permanently:
 
 ```bash
-# Desktop Linux (locks browser extension pages, adds fail-closed DNS/DoT/DoH firewall,
-# marks policies/service/config immutable with chattr +i, and adds a 24h cooling-off wait):
+# Desktop Linux — Irreversible Permanent Mode (no-unlock, locks extensions, fail-closed firewall, immutable files):
+sudo ./pyblocker-run.sh lockdown enable --permanent
+
+# Or with a cooling-off waiting timer (e.g. 24h, 72h, 7d):
 sudo ./pyblocker-run.sh lockdown enable --delay 24h
 
-# Android / Termux (enables cooling-off delay + strict permanent SafeSearch & bypass lock):
-./pyblocker-run.sh lockdown enable --delay 24h
+# Android / Termux — Irreversible Permanent Mode:
+./pyblocker-run.sh lockdown enable --permanent
 
-# Check lockdown status or cancel a pending unlock countdown:
+# Check lockdown status or cancel a pending cooling-off countdown:
 ./pyblocker-run.sh lockdown status
 ./pyblocker-run.sh lockdown cancel
 
-# Package the extension as .zip and Firefox .xpi:
+# Package extension as .zip and Firefox .xpi:
 ./pyblocker-run.sh extension-pack
 ```
 

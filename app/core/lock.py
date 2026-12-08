@@ -17,8 +17,20 @@ from .constants import is_termux
 LOCK_KEY = "lock_hash"
 DELAY_SECONDS_KEY = "lock_delay_seconds"
 UNLOCK_REQUEST_KEY = "lock_unlock_requested_at"
+PERMANENT_FOREVER_KEY = "lock_permanent_forever"
 _ITERATIONS = 200_000
 _console = Console()
+
+
+def is_permanent_forever(engine) -> bool:
+    """Return True when irreversible permanent lockdown (no-unlock mode) is active."""
+    return engine.settings_repo.get(PERMANENT_FOREVER_KEY) == "1"
+
+
+def enable_permanent_forever(engine) -> None:
+    """Permanently lock protection ON (disables all stop/disable/remove/unlock commands)."""
+    engine.settings_repo.set(PERMANENT_FOREVER_KEY, "1")
+    engine.settings_repo.delete(UNLOCK_REQUEST_KEY)
 
 
 def get_unlock_delay(engine) -> int:
@@ -219,7 +231,15 @@ def require_unlock(
     max_attempts: int = 3,
     enforce_delay: bool = True,
 ) -> None:
-    """Exit with code 2 if password fails, or code 3 if permanent cooling-off delay is pending."""
+    """Exit with code 4 if permanent-forever lock is active, 2 on bad password, 3 on cooling-off."""
+    if enforce_delay and is_permanent_forever(engine):
+        _console.print(
+            f"[bold red]🔒 PERMANENT LOCKDOWN ACTIVE[/] — cannot {action}.\n"
+            f"   Protection & Permanent SafeSearch are permanently locked ON.\n"
+            f"   [dim](Updates via './pyblocker-run.sh update' and adding new blocks remain enabled.)[/]"
+        )
+        raise typer.Exit(4)
+
     if is_locked(engine):
         pw = password if password is not None else os.environ.get("PYBLOCKER_PASSWORD")
         if pw is not None:
@@ -269,6 +289,14 @@ def require_unlock(
 
 def require_tui_unlock(engine, console, action: str, enforce_delay: bool = True) -> bool:
     """Prompt inside the interactive TUI when locked; return True if unlocked."""
+    if enforce_delay and is_permanent_forever(engine):
+        console.print(
+            f"[bold red]🔒 PERMANENT LOCKDOWN ACTIVE[/] — cannot {action}. "
+            "Protection is permanently locked ON."
+        )
+        input("press ENTER to continue")
+        return False
+
     if is_locked(engine):
         from ..tui.widgets.dialogs import ask_password
 
